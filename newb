@@ -1,0 +1,876 @@
+import telebot
+import time
+import threading
+
+from telebot.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
+
+# توکن بات
+import os
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+bot = telebot.TeleBot(BOT_TOKEN)
+pending_payments = {}
+user_sessions = {}
+
+# تنظیم منوی پایین
+def main_menu():
+    markup = ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add("📋 راهنمای ثبت‌نام", "📚 کلاس‌ها و دوره‌ها")
+    markup.add("📝 تعیین سطح آنلاین", "📤 ارسال فیش واریزی")
+    markup.add("📞 ارتباط با ما", "🎮 بازی و سرگرمی")
+    return markup
+
+# پیام خوش‌آمد
+@bot.message_handler(commands=['start'])
+def start(message):
+    bot.send_message(
+        message.chat.id,
+        "🌟 **سلام،من ربات تلگرامی مرکز زبان انگلیسی کندو هستم با زدن دکمه استارت هر کمکی که از دستم بر بیاد انجام میدم**\n\n"
+                "🌟 **Hello, I am the Telegram bot of the cando English Language Center. By pressing the start button, I will do whatever I can to help**\n\n"
+
+        "از منوی پایین یا دکمه‌های اینلاین برای انتخاب بخش موردنظر استفاده کنید: 👇",
+        parse_mode="Markdown",
+        reply_markup=main_menu()
+    )
+
+# **راهنمای ثبت‌نام**
+@bot.message_handler(func=lambda message: message.text == "📋 راهنمای ثبت‌نام")
+def guide(message):
+    markup = InlineKeyboardMarkup()
+    markup.add(
+        InlineKeyboardButton("📄 متنی", callback_data="register_text"),
+        InlineKeyboardButton("🔊 صوتی", callback_data="register_audio"),
+        InlineKeyboardButton("📹 تصویری", callback_data="register_video"),
+    )
+    bot.send_message(
+        message.chat.id,
+        "📋 **راهنمای ثبت‌نام:** روش موردنظر را انتخاب کنید.",
+        parse_mode="Markdown",
+        reply_markup=markup
+    )
+
+# ✅ ایجاد منوی دوره‌ها
+def courses_menu():
+    markup = ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add("👶 CandoKids (کودکان)", "🧒 CandoTeens (نوجوانان)")
+    markup.add("👨‍🎓 CandoLevel (بزرگسالان)", "🗣️ CandoClub (مکالمه آزاد)")
+    markup.add("🎤 CandoTalk (مکالمه تخصصی)", "🎵 CandoSong (یادگیری با موزیک)")
+    markup.add("💼 CandoBusiness (زبان بازرگانی)", "🎒 CandoPack (دوزبانه کردن کودک)")
+    markup.add("🎓 CandoTTC (تربیت مدرس)", "📘 CandoPro1 (پری آیلتس)")
+    markup.add("📖 CandoPro2 (آمادگی آیلتس)", "✍️ CandoCursive (پیوسته نویسی)")
+
+    markup.add("🏠 بازگشت به منو")
+    return markup
+
+# ✅ نمایش منوی دوره‌ها
+@bot.message_handler(func=lambda message: message.text == "📚 کلاس‌ها و دوره‌ها")
+def show_courses(message):
+    bot.send_message(
+        message.chat.id,
+        "📚 **لیست دوره‌های کندو**\n\n"
+        "🔹 لطفاً دوره‌ی مورد نظر خود را انتخاب کنید:",
+        parse_mode="Markdown",
+        reply_markup=courses_menu()
+    )
+
+@bot.message_handler(func=lambda message: message.text == "🎓 CandoTTC (تربیت مدرس)")
+def cando_ttc_info(message):
+    text = """
+    🎓 <b>CandoTTC - تربیت مدرس زبان انگلیسی</b>
+
+    ✅ <b>دوره‌ای جامع و حرفه‌ای برای علاقه‌مندان به تدریس زبان انگلیسی</b>
+
+    <b>📌 ویژگی‌های دوره CandoTTC:</b>
+    1️⃣ <b>تضمین استخدام:</b> افراد با نمره PASS A در آزمون نهایی، تضمین ۱۰۰٪ استخدام در کندو را دریافت می‌کنند.
+    2️⃣ <b>آموزش تدریس با روش منحصر به فرد کندو:</b> یادگیری متدهای نوین و کارآمد تدریس زبان انگلیسی.
+    3️⃣ <b>امکان پرداخت اقساطی:</b> شهریه دوره را به‌صورت اقساط پرداخت کنید.
+    4️⃣ <b>دوره‌های حضوری، آنلاین و آفلاین:</b> امکان شرکت از هر جای ایران و دنیا.
+    5️⃣ <b>آموزش برای همه سطوح:</b> از مدرسین تازه‌کار تا اساتید با تجربه.
+    6️⃣ <b>آزمون‌های تدریس و علمی:</b> ارائه دمو (نمونه تدریس) و قبولی در آزمون نهایی برای دریافت گواهینامه.
+    7️⃣ <b>فرصت همکاری با کندو:</b> امکان جذب مدرسین برتر پس از پایان دوره.\n\n
+
+    <b>🌟 مزایای دوره CandoTTC:</b>
+    ✔ ارتقاء مهارت‌های تدریس به‌روز و حرفه‌ای
+    ✔ تضمین استخدام برای نمرات عالی
+    ✔ دوره‌های انعطاف‌پذیر: آنلاین، حضوری و آفلاین
+    ✔ آموزش به‌روزرسانی شده با متدهای آموزشی معتبر
+    ✔ فرصت همکاری با کندو پس از دوره\n\n
+
+    📩 <b>اگر علاقه‌مند به تدریس زبان انگلیسی و تبدیل شدن به یک مدرس حرفه‌ای هستید، این دوره یک فرصت عالی برای شماست!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+
+@bot.message_handler(func=lambda message: message.text == "✍️ CandoCursive (پیوسته نویسی)")
+def cando_cursive_info(message):
+    text = """
+    ✍️ <b>دوره CandoCursive - یادگیری پیوسته نویسی انگلیسی</b>
+
+    ✅ <b>یک دوره تخصصی برای بهبود دستخط انگلیسی شما!</b>
+
+    <b>📌 این دوره مناسب چه کسانی است؟</b>
+    🔹 <b>مدرسین زبان انگلیسی:</b> دستخط زیبا در کلاس‌های زبان تأثیرگذار است.
+    🔹 <b>پزشکان:</b> دستخط خوانا برای نسخه‌نویسی و یادداشت‌های پزشکی.
+    🔹 <b>زبان‌آموزان:</b> تقویت مهارت نوشتاری و بهبود دستخط انگلیسی.
+    🔹 <b>افرادی که قصد مهاجرت دارند:</b> دستخط زیبا در مستندات رسمی مؤثر است.
+    🔹 <b>دانشجویان زبان و هنر:</b> افزایش مهارت‌های نوشتاری و افزودن این مهارت به رزومه.
+    🔹 <b>هنرآموزان و طراحان:</b> کمک به طراحی فونت و تایپوگرافی.\n\n
+
+    <b>📚 ویژگی‌های دوره CandoCursive:</b>
+    ✅ <b>یادگیری به صورت آفلاین:</b> دسترسی به ویدیوهای آموزشی در هر زمان.
+    ✅ <b>پشتیبانی ۲۴ ساعته:</b> امکان پرسش و دریافت پاسخ از تیم کندوساپ.
+    ✅ <b>دسترسی دائمی به مطالب:</b> مرور مداوم محتوای آموزشی برای تسلط بیشتر.
+    ✅ <b>آموزش هدفمند:</b> تمرین‌های طراحی‌شده برای تقویت پیوسته‌نویسی.\n\n
+
+    <b>🌟 چرا این دوره را انتخاب کنید؟</b>
+    ✔ بهبود دستخط انگلیسی برای نوشتن زیباتر و سریع‌تر.
+    ✔ مناسب برای تمام سطوح زبان‌آموزی.
+    ✔ پشتیبانی دائمی برای پاسخگویی به سوالات شما.\n\n
+
+    📩 <b>اگر به دنبال یادگیری خوشنویسی انگلیسی هستید، CandoCursive برای شماست!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "📖 CandoPro2 (آمادگی آیلتس)")
+def cando_pro2_info(message):
+    text = """
+    📖 <b>دوره CandoPro2 - آمادگی آزمون آیلتس</b>
+
+    ✅ <b>یک دوره جامع برای ارتقای مهارت‌های آزمون آیلتس</b>
+
+    <b>🎯 مزایای یادگیری آیلتس:</b>
+    1️⃣ <b>افزایش فرصت‌های تحصیلی:</b> آیلتس یکی از معیارهای اصلی پذیرش در دانشگاه‌های انگلیسی‌زبان است.
+    2️⃣ <b>فرصت‌های شغلی بیشتر:</b> بسیاری از شرکت‌های بین‌المللی برای استخدام به نمره آیلتس توجه می‌کنند.
+    3️⃣ <b>مهاجرت راحت‌تر:</b> آیلتس یکی از الزامات اصلی برای مهاجرت به کشورهای انگلیسی‌زبان مانند کانادا و استرالیا است.
+    4️⃣ <b>بهبود مهارت‌های زبان انگلیسی:</b> مهارت‌های Speaking، Writing، Reading و Listening را هم‌زمان تقویت می‌کنید.
+    5️⃣ <b>اعتماد به نفس بالا:</b> آمادگی برای آزمون، تسلط شما را در مکالمات بین‌المللی افزایش می‌دهد.
+    6️⃣ <b>امکان تحصیل و زندگی در کشورهای انگلیسی‌زبان:</b> با آیلتس می‌توانید در کشورهای مختلف تحصیل یا کار کنید.
+    7️⃣ <b>یادگیری زبان به‌صورت هدفمند:</b> استفاده از روش‌های علمی و کارآمد برای تسلط بهتر به زبان.\n\n
+
+    <b>📌 تفاوت آیلتس آکادمیک و جنرال:</b>
+    🔹 تفاوت اصلی در بخش‌های Writing و Reading است.
+    🔹 آزمون آکادمیک سخت‌تر از جنرال است، بنابراین زبان‌آموزان باید هدف خود را مشخص کنند.\n\n
+
+    <b>📚 مهارت‌هایی که در این دوره تدریس می‌شود:</b>
+    🗣 <b>Speaking:</b> سوالات پرتکرار، فریزال ورب‌ها، کالوکیشن‌ها و تمرین‌های مکالمه.
+    ✍ <b>Writing:</b> کالوکیشن‌ها، ساختارهای گرامری مهم، تمرین‌های ویژه برای Task 1 و Task 2.
+    📖 <b>Reading:</b> معرفی انواع سوالات ریدینگ و روش‌های کلیدی برای پاسخ‌گویی سریع‌تر.
+    🎧 <b>Listening:</b> تمرین‌های ویژه برای افزایش دقت در بخش شنیداری آیلتس.\n\n
+
+    <b>📌 روش‌های آموزش:</b>
+    🏫 <b>حضوری:</b> مناسب برای افرادی که تعامل مستقیم با مدرس را ترجیح می‌دهند.
+    💻 <b>آنلاین:</b> کلاس‌های زنده با امکان تعامل با مدرس و سایر زبان‌آموزان.
+    📺 <b>آفلاین:</b> دسترسی به ویدیوهای آموزشی همراه با پشتیبانی و تصحیح تکالیف.\n\n
+
+    <b>🔹 پشتیبانی ۲۴ ساعته:</b> در هر زمان که سوالی داشته باشید، پاسخگو خواهیم بود.\n\n
+
+    <b>🚀 مزایای دوره CandoPro2:</b>
+    ✔ آماده‌سازی جامع برای آزمون آیلتس
+    ✔ تمرین‌های واقعی و کاربردی برای تمامی مهارت‌ها
+    ✔ دسترسی به منابع آموزشی کامل و به‌روز
+    ✔ پشتیبانی مداوم و تعامل با مدرس
+    ✔ برنامه‌ریزی دقیق و شخصی‌سازی‌شده برای زبان‌آموز\n\n
+
+    📩 <b>با CandoPro2، یک گام دیگر به سوی نمره‌ موردنظر در آیلتس بردارید!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "📘 CandoPro1 (پری آیلتس)")
+def cando_pro1_info(message):
+    text = """
+    📘 <b>دوره CandoPro1 - پری آیلتس</b>
+
+    ✅ <b>یک دوره ایده‌آل برای آمادگی ورود به دوره‌های آیلتس</b>
+
+    <b>📌 ویژگی‌های دوره:</b>
+    🔹 <b>مناسب برای مبتدی‌ها:</b> مناسب برای افرادی که سطح زبانشان پایین‌تر از آیلتس است.
+    🔹 <b>آماده‌سازی برای آیلتس:</b> آموزش مهارت‌های Speaking، Writing، Reading و Listening.
+    
+    <b>🎯 مزایای یادگیری آیلتس:</b>
+    1️⃣ <b>فرصت‌های تحصیلی بهتر:</b> پذیرش در دانشگاه‌های برتر جهان.
+    2️⃣ <b>فرصت‌های شغلی بیشتر:</b> افزایش شانس استخدام در شرکت‌های بین‌المللی.
+    3️⃣ <b>مهاجرت آسان‌تر:</b> آیلتس یکی از الزامات مهاجرت به کشورهای انگلیسی‌زبان است.
+    4️⃣ <b>تقویت مهارت‌های زبان انگلیسی:</b> پیشرفت هم‌زمان در مهارت‌های شنیداری، نوشتاری، مکالمه و درک مطلب.
+    5️⃣ <b>اعتماد به نفس بیشتر:</b> توانایی مکالمه حرفه‌ای در محیط‌های اجتماعی و کاری.
+    6️⃣ <b>امکان تحصیل و زندگی در کشورهای انگلیسی‌زبان:</b> ورود به دانشگاه‌ها و مؤسسات آموزشی معتبر.\n\n
+
+    <b>📚 مهارت‌های تدریس‌شده در این دوره:</b>
+    🗣 <b>Speaking:</b> موضوعات پرتکرار، نمونه سوالات، تحلیل واژه‌ها و مکالمات کاربردی.
+    ✍ <b>Writing:</b> آموزش ساختارهای گرامری، کالوکیشن‌ها و تکنیک‌های نوشتاری.
+    📖 <b>Reading:</b> معرفی انواع سوالات آیلتس و استراتژی‌های پاسخ‌گویی.
+    🎧 <b>Listening:</b> تمرین‌های شنیداری برای بهبود عملکرد در آزمون آیلتس.\n\n
+
+    <b>📌 فرمت‌های برگزاری دوره:</b>
+    🏫 <b>حضوری:</b> تعامل مستقیم با مدرس در محیط آموزشی.
+    💻 <b>آنلاین:</b> کلاس‌های زنده برای افرادی که امکان حضور فیزیکی ندارند.
+    📺 <b>آفلاین:</b> دسترسی دائمی به ویدیوهای آموزشی برای یادگیری مستقل.\n\n
+
+    <b>🔹 پشتیبانی ۲۴ ساعته:</b> پاسخ‌گویی به سوالات و پشتیبانی مستمر در طول دوره.\n\n
+
+    <b>🚀 مزایای دوره CandoPro1:</b>
+    ✔ آماده‌سازی کامل برای شرکت در آزمون آیلتس
+    ✔ تعامل مستقیم با مدرس و پشتیبانی مستمر
+    ✔ آموزش مهارت‌های ضروری برای هر چهار بخش آزمون آیلتس\n\n
+
+    📩 <b>اگر قصد دارید برای آزمون آیلتس آماده شوید، CandoPro1 یک انتخاب عالی برای شروع است!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "🗣️ CandoClub (مکالمه آزاد)")
+def cando_club_info(message):
+    text = """
+    🗣️ <b>CandoClub - یادگیری زبان انگلیسی در دنیای واقعی!</b>
+
+    ✅ <b>یک تجربه یادگیری بی‌نظیر که زبان انگلیسی را از تئوری به واقعیت تبدیل می‌کند!</b>
+
+    <b>🌟 چرا باید CandoClub را انتخاب کنید؟</b>
+    🔹 <b>آموزش موقعیت‌محور:</b> یادگیری زبان در موقعیت‌های واقعی مانند خرید، رستوران، سفر و مصاحبه شغلی.
+    🔹 <b>صحبت کردن بدون استرس:</b> تمرین مهارت‌های مکالمه برای تسلط سریع و روان.
+    🔹 <b>کالوکیشن‌ها، اصطلاحات و ضرب‌المثل‌های کاربردی:</b> یادگیری عبارات رایج در موضوعات جذاب مانند سینما، تکنولوژی و فشن.
+    🔹 <b>تحلیل فیلم و موزیک:</b> تقویت مهارت‌های زبانی از طریق فیلم‌ها و آهنگ‌های معروف.\n\n
+
+    <b>📌 CandoClub چگونه کار می‌کند؟</b>
+    ✅ <b>آمادگی قبل از جلسه:</b> دریافت سوالات و موقعیت‌های مربوط به کلاس.
+    ✅ <b>آموزش تعاملی:</b> تمرین عبارات و مکالمات روزمره در محیطی واقعی.
+    ✅ <b>کندولید (مدرس):</b> تصحیح تلفظ، لهجه و ارائه بهترین فیدبک‌ها به شما.\n\n
+
+    <b>📚 سطح دوره‌ها:</b>
+    🔹 <b>از مبتدی تا پیشرفته:</b> Candoclub برای همه سطح‌ها برنامه دارد.
+    🔹 <b>تمرین موقعیت‌های سخت‌تر:</b> مناسب برای زبان‌آموزان سطح پیشرفته.\n\n
+
+    <b>🚀 برای چه کسانی مناسب است؟</b>
+    ✔ بدون محدودیت سنی، برای هر کسی که می‌خواهد زبان انگلیسی را کاربردی یاد بگیرد.
+    ✔ افرادی که به دنبال یادگیری واقعی و خارج از محیط‌های سنتی آموزشی هستند.\n\n
+
+    <b>📌 کلاس‌ها چگونه برگزار می‌شوند؟</b>
+    🏫 <b>حضوری:</b> مناسب برای افرادی که از نزدیک می‌خواهند با گروه تعامل داشته باشند.
+    💻 <b>آنلاین:</b> برای زبان‌آموزانی که زمان یا امکان حضور فیزیکی ندارند.
+    📺 <b>آفلاین:</b> مناسب برای کسانی که مستقل‌تر کار می‌کنند و در زمان‌های آزاد خود مطالعه می‌کنند.\n\n
+
+    <b>🔹 پشتیبانی Candoclub:</b>
+    ✅ <b>پشتیبانی ۲۴ ساعته:</b> بعد از هر جلسه، می‌توانید سوالات خود را بپرسید و پاسخ بگیرید.\n\n
+
+    <b>🚀 شروع کن!</b>
+    ✅ با CandoClub، یادگیری زبان انگلیسی دیگر سخت نیست.
+    ✅ فقط کافیست پیام بدهید و سفر یادگیری خود را آغاز کنید!\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "🎵 CandoSong (یادگیری با موزیک)")
+def cando_song_info(message):
+    text = """
+    🎵 <b>CandoSong - یادگیری زبان انگلیسی با موزیک!</b>
+
+    ✅ <b>یک روش هیجان‌انگیز و متفاوت برای یادگیری انگلیسی از طریق موسیقی</b>
+
+    <b>📌 CandoSong چطور کار می‌کند؟</b>
+    🎶 <b>۲۵ آهنگ منتخب:</b> آهنگ‌های پاپ و رپ که با دقت انتخاب شده‌اند تا لغات و عبارات روزمره را در موقعیت‌های واقعی آموزش دهند.
+    🔁 <b>تکرار و تمرین:</b> با گوش دادن مداوم، نه تنها واژگان و گرامر یاد می‌گیرید، بلکه مهارت شنیداری و تلفظ شما نیز تقویت می‌شود.\n\n
+
+    <b>🌟 چرا باید CandoSong را امتحان کنید؟</b>
+    🎧 <b>یادگیری با هیجان و انرژی:</b> موسیقی یادگیری را به یک تجربه جذاب تبدیل می‌کند.
+    🌍 <b>موقعیت‌های واقعی:</b> یادگیری زبان برای استفاده در موقعیت‌های روزمره مانند کافه، خرید و مکالمات دوستانه.
+    🗣️ <b>تقویت مهارت گفتاری و تلفظ:</b> یادگیری لهجه و تلفظ صحیح از خواننده‌های حرفه‌ای.
+    📚 <b>یادگیری لغات و گرامر:</b> درک بهتر ساختارهای زبانی از طریق متن آهنگ‌ها.\n\n
+
+    <b>📌 برای چه کسانی مناسب است؟</b>
+    ✔ تمام سطوح زبان‌آموزی (از مبتدی تا پیشرفته).
+    ✔ افراد ۱۲ سال به بالا که می‌خواهند زبان را با موسیقی و روشی متفاوت یاد بگیرند.\n\n
+
+    <b>🚀 چطور شروع کنید؟</b>
+    📞 <b>همین حالا تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>\n\n
+
+    ✨ <b>با CandoSong یاد بگیر، لذت ببر و بدرخش!</b>
+    🎶 <b>هر بیت یک قدم به سمت روان صحبت کردن انگلیسی!</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "🎒 CandoPack (دوزبانه کردن کودک)")
+def cando_pack_info(message):
+    text = """
+    🎒 <b>CandoPack - آینده‌ای دوزبانه برای کودک شما!</b>
+
+    ✅ <b>یک روش علمی، مؤثر و جذاب برای یادگیری زبان انگلیسی از سنین پایین</b>
+
+    <b>📌 CandoPack چیست؟</b>
+    🎯 <b>پکیج آموزشی ویژه کودکان ۲ تا ۷ سال</b> شامل کارتون‌ها، موسیقی‌ها و محتوای شنیداری منتخب.
+    🎯 <b>تقویت مهارت‌های شنیداری و گفتاری</b> از طریق بازی و سرگرمی.
+    🎯 <b>ایجاد عادت زبانی و تقویت ذهنی</b> در سنین طلایی یادگیری.\n\n
+
+    <b>🎁 ویژگی‌های برجسته CandoPack:</b>
+    🎥 <b>فلش ۳۲ گیگ گارانتی‌دار:</b> محتوای آموزشی با کیفیت بالا، قابل پخش روی تلویزیون، کامپیوتر و دستگاه‌های مختلف.
+    🎵 <b>کارتون‌های موزیکال آموزشی:</b> طراحی شده برای افزایش جذابیت یادگیری برای کودکان.
+    🔊 <b>بخش صوتی مخصوص کودکان زیر ۲ سال:</b> تمرکز بر تقویت مهارت شنیداری از سنین پایین.
+    👩‍👦 <b>همراهی مادر و کودک:</b> امکان تعامل و مشارکت والدین در فرآیند یادگیری.\n\n
+
+    <b>🌟 چرا CandoPack بهترین انتخاب است؟</b>
+    1️⃣ <b>برنامه‌ریزی بلندمدت:</b> این پکیج برای ۳ سال طراحی شده و در صورت بازخورد مثبت، می‌تواند برای ۵ تا ۶ سال آینده کودک شما مؤثر باشد.
+    2️⃣ <b>دوزبانه شدن تضمینی:</b> کودکان شما به‌صورت طبیعی زبان دوم را یاد می‌گیرند.
+    3️⃣ <b>مقرون‌به‌صرفه:</b> به جای پرداخت هزینه‌های سنگین کلاس‌های خصوصی، این پکیج یک انتخاب اقتصادی و مؤثر است.
+    4️⃣ <b>سرگرمی همراه با یادگیری:</b> محتوای جذاب و شاد یادگیری را به یک سرگرمی روزانه تبدیل می‌کند.\n\n
+
+    <b>🎉 تخفیف ویژه این هفته:</b>
+    🔖 <b>قیمت این پکیج شگفت‌انگیز: ۱،۱۰۰،۰۰۰ تومان</b> همراه با <b>ارسال رایگان!</b> 🚚\n\n
+
+    📩 <b>همین حالا اقدام کنید!</b> 
+    <b>یادگیری زبان دوم را به ساده‌ترین و شیرین‌ترین شکل ممکن برای کودک خود شروع کنید.</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "🎤 CandoTalk (مکالمه تخصصی)")
+def cando_talk_info(message):
+    text = """
+    🎤 <b>CandoTalk - مکالمه انگلیسی، حتی برای پرمشغله‌ترین افراد!</b>
+
+    ✅ <b>یادگیری زبان انگلیسی راحت و سریع، بدون اینکه زندگی شلوغ شما مختل شود!</b>
+
+    <b>🌟 چرا CandoTalk؟</b>
+    🔹 <b>آموزش موقعیت‌محور و کاربردی:</b> یادگیری زبان از طریق موقعیت‌های واقعی مانند:
+       • 🍴 سفارش غذا در رستوران
+       • ✈️ صحبت در فرودگاه
+       • 🛍 خرید از فروشگاه‌ها
+       • 📞 گپ زدن با همکاران یا دوستان
+    🔹 <b>بدون نیاز به حضور در کلاس:</b> یادگیری از هرجا و در هر زمان فقط با گوشی یا لپتاپ.
+    🔹 <b>فقط ۱۵ دقیقه در روز کافی است!</b> برنامه‌ریزی انعطاف‌پذیر برای افراد پرمشغله.
+    🔹 <b>دسترسی همیشگی به محتوای آموزشی:</b> امکان مرور فایل‌های صوتی و ویدیویی در هر زمان.\n\n
+
+    <b>📌 پشتیبانی حرفه‌ای:</b>
+    ✅ <b>مدرسان حرفه‌ای ("کندولیدها"):</b> همراهی مستمر در مسیر یادگیری.
+    ✅ <b>تکالیف شخصی‌سازی‌شده:</b> دریافت تمرین‌های اختصاصی برای بهبود مکالمه.
+    ✅ <b>بازخوردهای دقیق و کاربردی:</b> تحلیل پیشرفت و راهنمایی برای ارتقای مهارت‌های زبانی.\n\n
+
+    <b>📚 موضوعات جذاب و متنوع در CandoTalk:</b>
+    🍴 <b>رستوران</b>  ✈️ <b>فرودگاه</b>  🛍 <b>خرید</b>  📞 <b>مکالمات تلفنی</b>
+    🏦 <b>بانک</b>  🎬 <b>فیلم و سرگرمی</b>  🌦 <b>آب و هوا</b>  👨‍👩‍👧‍👦 <b>خانواده</b>\n\n
+
+    <b>🚀 چرا همین حالا شروع کنید؟</b>
+    ✨ <b>چون با CandoTalk یادگیری زبان دیگر یک رؤیا نیست؛ یک حقیقت است!</b>
+    ✨ <b>چون وقت شما ارزشمند است و این دوره آن را هدر نمی‌دهد.</b>
+    ✨ <b>چون انعطاف‌پذیری و طراحی مدرن این دوره، حتی برای افراد پرمشغله مناسب است.</b>
+    ✨ <b>چون هرچه زودتر شروع کنید، زودتر پیشرفت خواهید کرد!</b>\n\n
+
+    📩 <b>همین حالا ثبت‌نام کنید و نشان دهید که حتی در شلوغ‌ترین روزها هم می‌توانید انگلیسی را مثل حرفه‌ای‌ها صحبت کنید!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "🧒 CandoTeens (نوجوانان)")
+def cando_teens_info(message):
+    text = """
+    🧒 <b>CandoTeens - یادگیری انگلیسی، مخصوص نوجوان‌های باهوش!</b>
+
+    ✅ <b>یادگیری سریع، جذاب و بدون استرس برای نوجوان‌هایی که می‌خواهند در هر موقعیتی مثل یک حرفه‌ای صحبت کنند!</b>
+
+    <b>🌟 چرا CandoTeens بهترین انتخاب برای شماست؟</b>
+    🔹 <b>یادگیری موقعیت‌محور:</b> دیگر خبری از درس‌های خشک و بی‌روح نیست! در این دوره یاد می‌گیرید که:
+       • 🎬 چگونه درباره فیلم‌ها و سریال‌های موردعلاقه‌تان صحبت کنید.
+       • 📱 چطور با دوستان خارجی آنلاین چت کنید یا گپ بزنید.
+       • ✈️ چطور در سفرهای خانوادگی انگلیسی صحبت کنید.
+       • 🎮 چگونه در بازی‌های آنلاین مکالمه کنید.
+    🔹 <b>آموزش سریع و لذت‌بخش:</b> فقط ۱۵ دقیقه در روز وقت بگذارید و مکالمه انگلیسی‌تان را از صفر به صد برسانید.
+    🔹 <b>طراحی مخصوص نوجوان‌ها:</b> مطالب آموزشی شامل موضوعات جذاب و کاربردی برای شماست، بدون خستگی و یکنواختی!
+    🔹 <b>دسترسی راحت، هر زمان و هر مکان:</b> یادگیری در خانه، مدرسه یا هنگام استراحت تنها با گوشی یا لپ‌تاپ.
+    🔹 <b>پشتیبانی دوستانه:</b> تیم پشتیبانی در کنار شماست، تکالیف‌تان را بررسی می‌کند و شما را راهنمایی می‌کند.\n\n
+
+    <b>📌 موضوعات جذاب این دوره:</b>
+    🎮 <b>مکالمات در بازی‌های آنلاین</b>  
+    🎬 <b>صحبت درباره فیلم‌ها و سریال‌ها</b>  
+    👨‍👩‍👧‍👦 <b>گپ‌های خانوادگی</b>  
+    ✈️ <b>استفاده از زبان در سفر</b>  
+    🍕 <b>سفارش غذا در رستوران</b>  
+    📱 <b>چت و مکالمات آنلاین</b>  
+    و بسیاری از موضوعات دیگر که شما را برای زندگی واقعی آماده می‌کند!\n\n
+
+    <b>🚀 چرا همین حالا شروع کنید؟</b>
+    ✨ <b>چون شما آینده‌ساز هستید و زبان انگلیسی می‌تواند راهی برای رسیدن به رؤیاهایتان باشد.</b>
+    ✨ <b>چون یادگیری زبان می‌تواند سرگرم‌کننده و جذاب باشد، نه سخت و خسته‌کننده.</b>
+    ✨ <b>چون هرچه زودتر شروع کنید، زودتر به موفقیت می‌رسید!</b>\n\n
+
+    📩 <b>همین امروز ثبت‌نام کنید و اولین قدم را به سمت یادگیری حرفه‌ای زبان انگلیسی بردارید! فرصت را از دست ندهید!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "👶 CandoKids (کودکان)")
+def cando_kids_info(message):
+    text = """
+    👶 <b>CandoKids - شروع مسیر دو زبانه شدن فرزند شما!</b>
+
+    ✅ <b>یک دوره شگفت‌انگیز و منحصربه‌فرد برای یادگیری طبیعی و سرگرم‌کننده زبان انگلیسی</b>
+
+    <b>🌟 چرا CandoKids؟</b>
+    🔹 <b>تقویت اعتماد به نفس:</b> یادگیری بدون استرس از طریق بازی و فعالیت‌های جذاب.
+    🔹 <b>توسعه ذهنی و هوش:</b> یادگیری زبان دوم باعث افزایش هوش و توانمندی‌های شناختی کودک می‌شود.
+    🔹 <b>تقویت روابط اجتماعی:</b> انجام نمایش‌های گروهی و تعامل با هم‌کلاسی‌ها.
+    🔹 <b>آموزش موقعیت‌محور و خلاقانه:</b> یادگیری زبان در قالب نقش‌آفرینی‌های جذاب مانند دکتر، گزارشگر هواشناسی و بازی‌های واقعی.\n\n
+
+    <b>📌 ویژگی‌های منحصر به فرد CandoKids:</b>
+    🎭 <b>نمایش و تئاتر انگلیسی:</b> کودک شما نه‌تنها یاد می‌گیرد بلکه در نمایش‌های انگلیسی شرکت کرده و در صحنه می‌درخشد.
+    🛠 <b>پشتیبانی ۲۴ ساعته:</b> تیم پشتیبانی کندوساپ همیشه در کنار شماست تا پاسخگوی سوالات باشد.
+    📚 <b>انعطاف در آموزش:</b> امکان شرکت در دوره‌های حضوری، آنلاین و استفاده از پکیج‌های آموزشی متناسب با نیاز کودک شما.\n\n
+
+    <b>📌 روش‌های شرکت در دوره CandoKids:</b>
+    🏫 <b>آموزش حضوری:</b> برگزاری کلاس‌ها در محیطی امن، شاد و دوستانه.
+    💻 <b>کلاس‌های آنلاین:</b> مناسب برای کودکانی که امکان شرکت حضوری ندارند، همراه با تعامل زنده با مدرس.
+    🎥 <b>پکیج آموزشی:</b> شامل انیمیشن‌ها، آهنگ‌های موزیکال و ویدیوهای آموزشی جذاب برای یادگیری در خانه.\n\n
+
+    <b>🚀 چرا همین حالا ثبت‌نام کنید؟</b>
+    🌟 <b>بهترین سن برای یادگیری زبان دوم همین حالاست!</b> کودک شما زبان انگلیسی را به‌صورت طبیعی و از طریق بازی، نمایش و فعالیت‌های جذاب یاد می‌گیرد.
+    🌟 <b>ما در CandoKids همراه شما هستیم!</b> هدف ما ارائه بهترین تجربه یادگیری برای کودک شما است.\n\n
+
+    📩 <b>همین حالا پیام دهید و این فرصت طلایی را از دست ندهید!</b> 🌈\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "👨‍🎓 CandoLevel (بزرگسالان)")
+def cando_level_info(message):
+    text = """
+    👨‍🎓 <b>CandoLevel - دوره‌ای برای تسلط واقعی به زبان انگلیسی!</b>
+
+    ✅ <b>شروعی تازه برای یادگیری زبان انگلیسی به‌صورت کاربردی و روان</b>
+
+    <b>🌟 چرا CandoLevel؟</b>
+    🔹 <b>یادگیری موقعیت‌محور:</b> تمرین مکالمه در موقعیت‌های واقعی مانند سفر، خرید، محیط کار و مکالمات تلفنی.
+    🔹 <b>موقعیت‌های متنوع و عملی:</b> یادگیری انگلیسی در شرایط روزمره مثل خرید کردن، درخواست تخفیف و مصاحبه‌های شغلی.
+    🔹 <b>تمرکز بر مهارت‌های کاربردی:</b> مکالمه، گوش دادن، نوشتن و خواندن را از روز اول تمرین کنید.
+    🔹 <b>پشتیبانی مستمر و راهنمایی حرفه‌ای:</b> مدرسین دوره همراه شما هستند و بازخورد دقیق ارائه می‌دهند.\n\n
+
+    <b>📌 روش‌های شرکت در دوره CandoLevel:</b>
+    🏫 <b>کلاس‌های حضوری:</b> یادگیری در محیط آموزشی حرفه‌ای همراه با تعامل مستقیم.
+    💻 <b>کلاس‌های آنلاین (زنده):</b> تجربه‌ای مشابه کلاس حضوری از هرجای دنیا.
+    📺 <b>دوره آفلاین:</b> دسترسی دائمی به ویدیوهای آموزشی و جلسات پشتیبانی.\n\n
+
+    <b>🚀 ویژگی‌های برجسته CandoLevel:</b>
+    ✔ یادگیری سریع و کاربردی از روز اول
+    ✔ پشتیبانی ۲۴ ساعته برای پاسخ به سوالات
+    ✔ انعطاف‌پذیری بالا متناسب با زمان‌بندی شما\n\n
+
+    <b>✨ چرا همین حالا شروع کنید؟</b>
+    🔹 زبان انگلیسی، کلید موفقیت در دنیای امروز است!
+    🔹 CandoLevel، فرصتی طلایی برای یادگیری کاربردی زبان انگلیسی است!
+    🔹 این دوره به شما اعتماد به نفس بیشتری در مکالمه می‌دهد.
+    🔹 یادگیری مهارت‌های مکالمه به شما کمک می‌کند تا فرصت‌های جدید شغلی و تحصیلی را به دست آورید.\n\n
+
+    📩 <b>همین امروز ثبت‌نام کنید و مسیر جدیدی در یادگیری زبان انگلیسی آغاز کنید!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+@bot.message_handler(func=lambda message: message.text == "💼 CandoBusiness (زبان بازرگانی)")
+def cando_business_info(message):
+    text = """
+    💼 <b>دوره CandoBusiness - دروازه‌ای به فرصت‌های شغلی جهانی</b>
+
+    ✅ <b>آموزش تخصصی زبان انگلیسی برای موفقیت در دنیای کسب‌وکار</b>
+
+    <b>🌟 چرا CandoBusiness؟</b>
+    🔹 <b>تقویت مهارت‌های زبان انگلیسی برای مشاغل:</b> از کار با تیم‌های بین‌المللی گرفته تا تعامل با مشتریان خارجی.
+    🔹 <b>افزایش فرصت‌های شغلی:</b> تسلط به زبان انگلیسی به شما امکان رقابت در بازارهای جهانی را می‌دهد.
+    🔹 <b>آموزش متناسب با نیازهای کسب‌وکار:</b> یادگیری مهارت‌های زبانی تخصصی برای مدیریت، فروش، خدمات مشتری، مشاوره، IT و بسیاری حوزه‌های دیگر.
+    🔹 <b>ارتباط با دنیای دیجیتال و فناوری:</b> توانایی استفاده از منابع آنلاین و شرکت در دوره‌های بین‌المللی.\n\n
+
+    <b>📌 برخی از مشاغلی که این دوره به شما در آن‌ها کمک می‌کند:</b>
+    ✅ <b>مدیریت:</b> مدیر پروژه، مدیر فروش، مدیر منابع انسانی.
+    ✅ <b>فناوری:</b> توسعه‌دهنده نرم‌افزار، مهندس IT، متخصص پشتیبانی فنی.
+    ✅ <b>هوانوردی و تجارت بین‌المللی:</b> خلبان، مهماندار هواپیما، فروشندگان بین‌المللی.
+    ✅ <b>هنر و رسانه:</b> گرافیست، طراح، نویسنده محتوا، موسیقی‌دان.
+    ✅ <b>آموزش و خدمات:</b> مربی یوگا، مربی زبان‌های خارجی، مشاور کسب‌وکار.\n\n
+
+    <b>🚀 چرا همین حالا ثبت‌نام کنید؟</b>
+    ✨ <b>یادگیری زبان تخصصی کسب‌وکار برای موفقیت در محیط‌های بین‌المللی.</b>
+    ✨ <b>افزایش توانایی‌های ارتباطی برای همکاری با تیم‌های جهانی.</b>
+    ✨ <b>فرصت ارتقای شغلی و پیشرفت در مسیر حرفه‌ای.</b>\n\n
+
+    📩 <b>همین امروز ثبت‌نام کنید و به جمع افرادی بپیوندید که برای موفقیت‌های بزرگ آماده‌اند!</b>\n\n
+
+    📞 <b>برای مشاوره و ثبت‌نام با پشتیبانی کندو تماس بگیرید:</b>
+    📲 <a href="https://t.me/CanDo_poshtiban">@CanDo_poshtiban</a>
+    📞 <b>+989391867516</b>
+    """
+
+    bot.send_message(
+        message.chat.id,
+        text,
+        parse_mode="HTML"
+    )
+
+
+
+
+
+# هندلر برای بازگشت به منو
+@bot.message_handler(func=lambda message: message.text == "🏠 بازگشت به منو")
+def back_to_menu(message):
+    bot.send_message(
+        message.chat.id,
+        "🏠 شما به منوی اصلی بازگشتید.",
+        reply_markup=main_menu()
+    )
+
+# **لیست سؤالات تعیین سطح**
+questions = [
+    ("Which sentence is grammatically correct?", 
+     [("A) She go to the store every morning.", "A"), 
+      ("B) She goes to the store every morning.", "B"), 
+      ("C) She going to the store every morning.", "C"), 
+      ("D) She to go to the store every morning.", "D")], 
+     "B"),
+    
+    ("Choose the correct word to complete the sentence: “She _____ to the cinema yesterday.”", 
+     [("A) go", "A"), 
+      ("B) going", "B"), 
+      ("C) gone", "C"), 
+      ("D) went", "D")], 
+     "D"),
+    
+    ("What does the word “complicated” mean?", 
+     [("A) Simple", "A"), 
+      ("B) Difficult to understand", "B"), 
+      ("C) Easy", "C"), 
+      ("D) Funny", "D")], 
+     "B"),
+
+    ("Which of the following sentences is an example of a question in the past perfect tense?", 
+     [("A) Have you eaten lunch yet?", "A"), 
+      ("B) Had you eaten lunch when I called?", "B"), 
+      ("C) I have eaten lunch.", "C"), 
+      ("D) She eats lunch every day.", "D")], 
+     "B"),
+
+    ("Choose the best response: “What time does the train leave?”", 
+     [("A) It leaves at 10:30 AM.", "A"), 
+      ("B) I am leaving now.", "B"), 
+      ("C) The train has already left.", "C"), 
+      ("D) It leaves after the rain.", "D")], 
+     "A")
+]
+
+# **شروع تعیین سطح**
+@bot.message_handler(func=lambda message: message.text == "📝 تعیین سطح آنلاین")
+def level_test_start(message):
+    user_id = message.chat.id
+    user_sessions[user_id] = {"score": 0, "question_index": 0}  # مقداردهی اولیه
+    bot.send_message(user_id, "📝 لطفاً نام و نام خانوادگی خود را وارد کنید:")
+    bot.register_next_step_handler(message, level_test_name)
+
+def level_test_name(message):
+    user_id = message.chat.id
+    user_sessions[user_id]["name"] = message.text
+    bot.send_message(user_id, "📱 لطفاً شماره تلفن همراه خود را وارد کنید:")
+    bot.register_next_step_handler(message, level_test_phone)
+
+def level_test_phone(message):
+    user_id = message.chat.id
+    user_sessions[user_id]["phone"] = message.text
+    bot.send_message(user_id, "📊 لطفاً سن خود را وارد کنید:")
+    bot.register_next_step_handler(message, level_test_questions)
+
+# **پرسش سؤالات با دکمه‌های انتخابی**
+def level_test_questions(message):
+    user_id = message.chat.id
+    try:
+        user_sessions[user_id]["age"] = int(message.text)
+        bot.send_message(user_id, "🔍 **تعیین سطح آغاز شد!** لطفاً پاسخ صحیح را از طریق دکمه‌ها انتخاب کنید.")
+        ask_question(user_id)
+    except ValueError:
+        bot.send_message(user_id, "⛔ لطفاً سن خود را به صورت عدد وارد کنید.")
+
+# **نمایش سؤال بعدی**
+def ask_question(chat_id):
+    if chat_id not in user_sessions:
+        bot.send_message(chat_id, "⚠ خطایی رخ داده است. لطفاً دوباره تست را شروع کنید.")
+        return
+
+    user_data = user_sessions[chat_id]
+    index = user_data["question_index"]
+
+    if index < len(questions):
+        question_text, options, _ = questions[index]
+        markup = InlineKeyboardMarkup()
+        for text, callback_data in options:
+            markup.add(InlineKeyboardButton(text, callback_data=f"answer_{callback_data}_{index}_{chat_id}"))
+
+        bot.send_message(chat_id, f"❓ {question_text}", reply_markup=markup)
+    else:
+        determine_level(chat_id)
+
+# **بررسی پاسخ کاربر**
+@bot.callback_query_handler(func=lambda call: call.data.startswith("answer_"))
+def check_answer(call):
+    _, user_answer, question_index, user_id = call.data.split("_")
+    question_index = int(question_index)
+    user_id = int(user_id)
+
+    if user_id not in user_sessions:
+        bot.answer_callback_query(call.id, "⚠ خطایی رخ داده است. لطفاً دوباره تست را شروع کنید.")
+        return
+
+    correct_answer = questions[question_index][2]
+    if user_answer == correct_answer:
+        user_sessions[user_id]["score"] += 1  # **افزایش امتیاز در صورت پاسخ درست**
+
+    user_sessions[user_id]["question_index"] += 1
+    bot.answer_callback_query(call.id, "✅ پاسخ شما ثبت شد.")
+    ask_question(user_id)
+
+# **اخطار در صورت تایپ کردن پاسخ**
+@bot.message_handler(func=lambda message: message.text in ["A", "B", "C", "D"])
+def wrong_input(message):
+    bot.send_message(message.chat.id, "⚠ لطفاً فقط از دکمه‌های پاسخ استفاده کنید.")
+
+# **محاسبه و اعلام سطح پیشنهادی**
+def determine_level(chat_id):
+    if chat_id not in user_sessions:
+        bot.send_message(chat_id, "⚠ خطایی رخ داده است. لطفاً دوباره تست را شروع کنید.")
+        return
+
+    user_data = user_sessions[chat_id]
+    score = user_data["score"]
+
+    if score <= 1:
+        level = "🔰 **سطح پیشنهادی:** A1 (مبتدی)"
+    elif score <= 3:
+        level = "📗 **سطح پیشنهادی:** A2 (مقدماتی)"
+    elif score == 4:
+        level = "📘 **سطح پیشنهادی:** B1 (متوسط)"
+    else:
+        level = "📙 **سطح پیشنهادی:** B2 (پیشرفته)"
+
+    bot.send_message(
+        chat_id,
+        f"✅ **تعیین سطح شما به پایان رسید!**\n\n"
+        f"👤 نام: {user_data['name']}\n"
+        f"📱 شماره: {user_data['phone']}\n"
+        f"🎂 سن: {user_data['age']}\n"
+        f"📊 امتیاز: {user_data['score']} از {len(questions)}\n\n"
+        f"{level}\n\n"
+        "📢 برای شرکت در کلاس مناسب، لطفاً با پشتیبانی تماس بگیرید: +989391867516",
+        parse_mode="Markdown",
+        reply_markup=main_menu()
+    )
+
+# **مدیریت فیش واریزی**
+@bot.message_handler(func=lambda message: message.text == "📤 ارسال فیش واریزی")
+def payment(message):
+    msg = bot.send_message(message.chat.id, "📤 لطفاً نام و نام خانوادگی خود را وارد کنید:")
+    bot.register_next_step_handler(msg, get_payment_info)
+
+def get_payment_info(message):
+    user_name = message.text
+    msg = bot.send_message(
+        message.chat.id,
+        "📄 لطفاً فیش واریزی خود را (به صورت عکس یا متن) ارسال کنید:"
+    )
+    bot.register_next_step_handler(msg, process_payment, user_name)
+
+def process_payment(message, user_name):
+    channel_id = "-1002196938565"  # **آیدی کانال ثبت واریزی**
+    payment_info = f"🔔 **فیش واریزی جدید:**\n👤 نام: {user_name}"
+
+    if message.content_type == 'photo':  # **ارسال فیش تصویری**
+        file_id = message.photo[-1].file_id
+        bot.send_photo(channel_id, photo=file_id, caption=payment_info, parse_mode="Markdown")
+    elif message.content_type == 'text':  # **ارسال فیش متنی**
+        bot.send_message(channel_id, f"{payment_info}\n📝 متن فیش:\n{message.text}", parse_mode="Markdown")
+    else:
+        bot.send_message(message.chat.id, "⛔ لطفاً یک عکس یا متن معتبر ارسال کنید.")
+        return
+
+    # **ذخیره اطلاعات جهت یادآوری پرداخت**
+    pending_payments[message.chat.id] = time.time()
+
+    bot.send_message(
+        message.chat.id,
+        "✅ فیش واریزی شما ثبت شد. در صورت نیاز، پیام یادآوری برای شما ارسال خواهد شد.",
+        reply_markup=main_menu()
+    )
+
+# **ارسال یادآوری پرداخت**
+def send_payment_reminders():
+    while True:
+        current_time = time.time()
+        for user_id, payment_time in list(pending_payments.items()):
+            if current_time - payment_time > 30 * 24 * 60 * 60:  # **30 روز گذشت**
+                bot.send_message(user_id, "⏳ لطفاً باقی‌مانده شهریه خود را پرداخت کنید. این یادآوری هر 8 روز تکرار خواهد شد.")
+                pending_payments[user_id] += 8 * 24 * 60 * 60  # **به‌روزرسانی برای یادآوری 8 روزه**
+        time.sleep(86400)  # **بررسی روزانه**
+
+# **اجرای یادآوری‌ها در یک ترد جداگانه**
+threading.Thread(target=send_payment_reminders, daemon=True).start()
+
+
+
+# بخش ارتباط با ما
+@bot.message_handler(func=lambda message: message.text == "📞 ارتباط با ما")
+def contact(message):
+    markup = ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+    markup.add("🔧 درخواست پشتیبانی", "🏠 بازگشت به منو")
+    bot.send_message(
+        message.chat.id,
+        "📞 **ارتباط با ما:**\n\n"
+        "🌐 وبسایت: [Candocenter.ir](http://candocenter.ir)\n"
+        "📱 شماره تماس: +989391867516\n"
+        "📞 شماره پشتیبانی: +989391867516\n"
+        "📸 اینستاگرام: [@candocenter](https://instagram.com/candocenter)\n"
+        "💬 آیدی تلگرام پشتیبانی: [@canDo_poshtiban](https://t.me/canDo_poshtiban)\n"
+        "📍 آدرس: سمنان، میدان سعدی، جنب آزمایشگاه دانش، مرکز رشد پارک علم و فناوری دانشگاه سمنان.",
+        parse_mode="Markdown",
+        disable_web_page_preview=True,
+        reply_markup=markup
+    )
+
+# هندلر برای بازگشت به منو
+@bot.message_handler(func=lambda message: message.text == "🏠 بازگشت به منو")
+def back_to_menu(message):
+    bot.send_message(
+        message.chat.id,
+        "🏠 شما به منوی اصلی بازگشتید.",
+        reply_markup=main_menu()
+    )
+
+
+# **مدیریت بازی و سرگرمی**
+@bot.message_handler(func=lambda message: message.text == "🎮 بازی و سرگرمی")
+def games(message):
+    bot.send_message(
+        message.chat.id,
+        "🎮 **بازی‌های آموزشی:**\n\n"
+        "1️⃣ [Duolingo](https://www.duolingo.com/) 🦉 - یادگیری زبان با بازی\n"
+        "2️⃣ [Wordscapes](https://www.wordscapesgame.com/) 📖 - چالش‌های کلمات\n"
+        "3️⃣ [English Quiz](https://www.quizlet.com/) 🧠 - تست‌های زبان\n\n"
+        "برای دانلود، به فروشگاه اپ مراجعه کنید.",
+        parse_mode="Markdown",
+        disable_web_page_preview=True
+    )
+# مدیریت درخواست پشتیبانی
+@bot.message_handler(func=lambda message: message.text == "🔧 درخواست پشتیبانی")
+def request_support(message):
+    msg = bot.send_message(message.chat.id, "👤 لطفاً نام و نام خانوادگی خود را وارد کنید:")
+    bot.register_next_step_handler(msg, get_name)
+
+def get_name(message):
+    user_name = message.text
+    markup = ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+    button = KeyboardButton("📱 ارسال شماره من", request_contact=True)
+    markup.add(button)
+    bot.send_message(
+        message.chat.id,
+        "📱 لطفاً شماره تلفن خود را با استفاده از دکمه زیر ارسال کنید:",
+        reply_markup=markup
+    )
+    bot.register_next_step_handler(message, get_contact, user_name)
+
+def get_contact(message, user_name):
+    if message.contact:  # چک می‌کند که شماره تلفن توسط کاربر ارسال شده باشد
+        user_phone = message.contact.phone_number
+        msg = bot.send_message(message.chat.id, "📝 لطفاً مشکل خود را توضیح دهید:")
+        bot.register_next_step_handler(msg, get_issue, user_name, user_phone)
+    else:
+        bot.send_message(
+            message.chat.id,
+            "⛔ شماره تلفن معتبر ارسال نشد. لطفاً دوباره تلاش کنید.",
+            reply_markup=main_menu()
+        )
+
+def get_issue(message, user_name, user_phone):
+    user_issue = message.text
+    # ارسال اطلاعات به کانال
+    channel_id = "-1002196938565"  # آیدی کانال خود را جایگزین کنید
+    bot.send_message(
+        channel_id,
+        f"🔧 **درخواست پشتیبانی جدید:**\n\n"
+        f"👤 نام: {user_name}\n"
+        f"📱 شماره تماس: {user_phone}\n"
+        f"📝 مشکل: {user_issue}",
+        parse_mode="Markdown"
+    )
+    # اطلاع‌رسانی به کاربر
+    bot.send_message(
+        message.chat.id,
+        "✅ درخواست شما با موفقیت ارسال شد. تیم پشتیبانی به زودی با شما تماس خواهد گرفت.",
+        reply_markup=main_menu()
+    )
+
+bot.infinity_polling()
