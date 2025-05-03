@@ -5,8 +5,8 @@ import threading
 from telebot.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 
 # توکن بات
-import os
-BOT_TOKEN = os.getenv("BOT_TOKEN")
+from decouple import config
+BOT_TOKEN = config("BOT_TOKEN")
 bot = telebot.TeleBot(BOT_TOKEN)
 pending_payments = {}
 user_sessions = {}
@@ -749,13 +749,48 @@ def process_payment(message, user_name):
     channel_id = "-1002196938565"  # **آیدی کانال ثبت واریزی**
     payment_info = f"🔔 **فیش واریزی جدید:**\n👤 نام: {user_name}"
 
-    if message.content_type == 'photo':  # **ارسال فیش تصویری**
-        file_id = message.photo[-1].file_id
-        bot.send_photo(channel_id, photo=file_id, caption=payment_info, parse_mode="Markdown")
-    elif message.content_type == 'text':  # **ارسال فیش متنی**
-        bot.send_message(channel_id, f"{payment_info}\n📝 متن فیش:\n{message.text}", parse_mode="Markdown")
-    else:
-        bot.send_message(message.chat.id, "⛔ لطفاً یک عکس یا متن معتبر ارسال کنید.")
+    try:
+        if message.content_type == 'photo':  # **ارسال فیش تصویری**
+            file_id = message.photo[-1].file_id
+            bot.send_photo(channel_id, photo=file_id, caption=payment_info, parse_mode="Markdown")
+        elif message.content_type == 'text':  # **ارسال فیش متنی**
+            bot.send_message(channel_id, f"{payment_info}\n📝 متن فیش:\n{message.text}", parse_mode="Markdown")
+        else:
+            bot.send_message(message.chat.id, "⛔ لطفاً یک عکس یا متن معتبر ارسال کنید.")
+            return
+    except Exception as e:
+        error_message = "⛔ خطا در ارسال اطلاعات به کانال. لطفاً دوباره تلاش کنید."
+        bot.send_message(message.chat.id, error_message)
+        print(f"Error in sending payment info to channel: {str(e)}")  # گزارش خطا در کنسول
+def get_payment_info(message):
+    try:
+        user_name = message.text
+        # بررسی اینکه نام وارد شده خالی نباشد
+        if not user_name or len(user_name.strip()) == 0:
+            bot.send_message(message.chat.id, "⛔ لطفاً نام معتبر وارد کنید.", reply_markup=main_menu())
+            return
+
+        msg = bot.send_message(
+            message.chat.id,
+            "📄 لطفاً فیش واریزی خود را (به صورت عکس یا متن) ارسال کنید:"
+        )
+        bot.register_next_step_handler(msg, process_payment, user_name)
+    except Exception as e:
+        bot.send_message(
+            message.chat.id,
+            "⛔ خطا در پردازش اطلاعات. لطفاً دوباره تلاش کنید.",
+            reply_markup=main_menu()
+        )
+        print(f"Error in getting payment info: {str(e)}")  # ثبت لاگ خطا در کنسول
+
+    # ادامه ثبت اطلاعات
+    pending_payments[message.chat.id] = time.time()
+
+    bot.send_message(
+        message.chat.id,
+        "✅ فیش واریزی شما ثبت شد. در صورت نیاز، پیام یادآوری برای شما ارسال خواهد شد.",
+        reply_markup=main_menu()
+    )
         return
 
     # **ذخیره اطلاعات جهت یادآوری پرداخت**
@@ -854,22 +889,40 @@ def get_contact(message, user_name):
             reply_markup=main_menu()
         )
 
-def get_issue(message, user_name, user_phone):
-    user_issue = message.text
-    # ارسال اطلاعات به کانال
-    channel_id = "-1002196938565"  # آیدی کانال خود را جایگزین کنید
-    bot.send_message(
-        channel_id,
-        f"🔧 **درخواست پشتیبانی جدید:**\n\n"
-        f"👤 نام: {user_name}\n"
-        f"📱 شماره تماس: {user_phone}\n"
-        f"📝 مشکل: {user_issue}",
-        parse_mode="Markdown"
-    )
+ddef get_issue(message, user_name, user_phone):
+    try:
+        user_issue = message.text
+        channel_id = "-1002196938565"  # آیدی کانال خود را جایگزین کنید
+        bot.send_message(
+            channel_id,
+            f"🔧 **درخواست پشتیبانی جدید:**\n\n"
+            f"👤 نام: {user_name}\n"
+            f"📱 شماره تماس: {user_phone}\n"
+            f"📝 مشکل: {user_issue}",
+            parse_mode="Markdown"
+        )
+    except Exception as e:
+        bot.send_message(
+            message.chat.id,
+            "⛔ خطا در ارسال اطلاعات به کانال پشتیبانی. لطفاً دوباره تلاش کنید.",
+            reply_markup=main_menu()
+        )
+        print(f"Error in sending issue info to channel: {str(e)}")  # ثبت لاگ خطا
+
     # اطلاع‌رسانی به کاربر
     bot.send_message(
         message.chat.id,
         "✅ درخواست شما با موفقیت ارسال شد. تیم پشتیبانی به زودی با شما تماس خواهد گرفت.",
+        reply_markup=main_menu()
+    )
+def validate_phone_number(phone):
+    import re
+    return bool(re.match(r"^\+98[0-9]{10}$", phone))  # بررسی شماره تلفن ایران
+@bot.message_handler(func=lambda message: True)
+def default_handler(message):
+    bot.send_message(
+        message.chat.id,
+        "⛔ پیام شما را نمی‌فهمم. لطفاً از منوی پایین استفاده کنید یا کمک بخواهید.",
         reply_markup=main_menu()
     )
 
