@@ -1,0 +1,15 @@
+# Local secrets, databases, and source spreadsheets
+.env
+.env.*
+!.env.example
+*.xlsx
+*.xls
+*.xlsm
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/

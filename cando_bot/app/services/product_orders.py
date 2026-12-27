@@ -1,0 +1,190 @@
+"""Independent product checkout and manual payment review workflows.
+
+All monetary values are integer IRR. This service never creates course enrollments.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from secrets import token_hex
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import (
+    AuditLog, Invoice, LearningProduct, OrderStatus, Payment, PaymentStatus,
+    ProductOrder, ProductOrderItem, User,
+)
+from app.services.notification_outbox import stage_notification
+
+
+def _reference(prefix: str) -> str:
+    return f"{prefix}-{datetime.now(timezone.utc):%Y%m%d}-{token_hex(4).upper()}"
+
+
+async def create_product_order(
+    session: AsyncSession, *, user_id: int, product_code: str, quantity: int = 1,
+) -> tuple[ProductOrder, Invoice]:
+    if quantity < 1 or quantity > 20:
+        raise ValueError("تعداد باید بین ۱ تا ۲۰ باشد")
+    user = await session.get(User, user_id)
+    if user is None:
+        raise LookupError("User not found")
+    product = await session.scalar(select(LearningProduct).where(
+        LearningProduct.code == product_code,
+        LearningProduct.is_active.is_(True),
+        LearningProduct.is_independent_sale.is_(True),
+    ).with_for_update())
+    if product is None:
+        raise LookupError("Independent product not found or inactive")
+    if product.default_price_irr is None or product.default_price_irr <= 0:
+        raise ValueError("Product price is not configured")
+
+    unit_price = int(product.default_price_irr)
+    total = unit_price * quantity
+    order = ProductOrder(
+        order_number=_reference("CP"), user_id=user_id,
+        status=OrderStatus.AWAITING_PAYMENT.value,
+        subtotal_irr=total, discount_irr=0, total_irr=total,
+    )
+    order.items.append(ProductOrderItem(
+        learning_product_id=product.id, quantity=quantity,
+        unit_price_irr=unit_price, line_total_irr=total,
+    ))
+    session.add(order)
+    await session.flush()
+    invoice = Invoice(
+        invoice_number=_reference("INV"), product_order_id=order.id,
+        amount_irr=total,
+    )
+    session.add(invoice)
+    session.add(AuditLog(
+        actor_user_id=user_id, action="independent_product_order_created",
+        entity_type="product_order", entity_id=str(order.id),
+        details_json={"product_code": product.code, "quantity": quantity,
+                      "total_irr": total, "invoice_number": invoice.invoice_number},
+    ))
+    await session.commit()
+    await session.refresh(order)
+    await session.refresh(invoice)
+    return order, invoice
+
+
+async def submit_manual_payment(
+    session: AsyncSession, *, user_id: int, invoice_number: str,
+    amount_irr: int, tracking_code: str | None = None,
+    receipt_file_id: str | None = None, method: str = "manual_transfer",
+) -> Payment:
+    if amount_irr <= 0:
+        raise ValueError("مبلغ پرداخت باید بیشتر از صفر باشد")
+    if tracking_code is not None and len(tracking_code.strip()) > 100:
+        raise ValueError("کد رهگیری نباید بیشتر از ۱۰۰ نویسه باشد")
+    if receipt_file_id is not None and len(receipt_file_id) > 250:
+        raise ValueError("شناسه رسید نامعتبر است")
+    if len(method) > 40:
+        raise ValueError("روش پرداخت نامعتبر است")
+    invoice = await session.scalar(select(Invoice).where(
+        Invoice.invoice_number == invoice_number,
+    ).with_for_update())
+    if invoice is None:
+        raise LookupError("Invoice not found")
+    order = await session.get(ProductOrder, invoice.product_order_id) if invoice.product_order_id else None
+    if order is None or order.user_id != user_id:
+        raise LookupError("Invoice not found for this user")
+    if order.status in {OrderStatus.CANCELLED.value, OrderStatus.PAID.value,
+                        OrderStatus.FULFILLED.value}:
+        raise ValueError("این سفارش امکان ثبت پرداخت ندارد")
+    paid_or_pending = await session.scalar(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(
+        Payment.invoice_id == invoice.id,
+        Payment.status.in_([PaymentStatus.PENDING.value, PaymentStatus.VERIFIED.value]),
+    ))
+    remaining = int(invoice.amount_irr) - int(paid_or_pending or 0)
+    if amount_irr > remaining:
+        raise ValueError("مبلغ از مانده قابل پرداخت بیشتر است")
+    payment = Payment(
+        invoice_id=invoice.id, amount_irr=amount_irr,
+        status=PaymentStatus.PENDING.value, method=method,
+        tracking_code=(tracking_code or "").strip() or None,
+        receipt_file_id=receipt_file_id,
+    )
+    session.add(payment)
+    session.add(AuditLog(
+        actor_user_id=user_id, action="manual_payment_submitted",
+        entity_type="payment", entity_id="pending",
+        details_json={"invoice_number": invoice_number, "amount_irr": amount_irr,
+                      "tracking_code": payment.tracking_code},
+    ))
+    await session.commit()
+    await session.refresh(payment)
+    return payment
+
+
+async def review_manual_payment(
+    session: AsyncSession, *, payment_id: int, actor_user_id: int,
+    decision: str, rejection_reason: str | None = None,
+) -> tuple[Payment, int]:
+    if decision not in {PaymentStatus.VERIFIED.value, PaymentStatus.REJECTED.value}:
+        raise ValueError("Unsupported payment decision")
+    payment = await session.scalar(select(Payment).where(
+        Payment.id == payment_id,
+    ).with_for_update())
+    if payment is None:
+        raise LookupError("Payment not found")
+    if payment.status != PaymentStatus.PENDING.value:
+        raise ValueError("Payment is no longer pending review")
+    invoice = await session.get(Invoice, payment.invoice_id)
+    if invoice is None or invoice.product_order_id is None:
+        raise ValueError("This workflow only reviews independent product orders")
+    order = await session.scalar(select(ProductOrder).where(
+        ProductOrder.id == invoice.product_order_id,
+    ).with_for_update())
+    if order is None:
+        raise LookupError("Order not found")
+    old_status = payment.status
+    payment.status = decision
+    payment.verified_by_user_id = actor_user_id
+    if decision == PaymentStatus.VERIFIED.value:
+        payment.paid_at = datetime.now(timezone.utc)
+        verified_total = await session.scalar(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(
+            Payment.invoice_id == invoice.id,
+            Payment.status == PaymentStatus.VERIFIED.value,
+        ))
+        # Include the payment just transitioned to verified.
+        if int(verified_total or 0) >= int(invoice.amount_irr):
+            order.status = OrderStatus.PAID.value
+    details = {"previous_status": old_status, "new_status": decision,
+               "amount_irr": int(payment.amount_irr)}
+    if rejection_reason:
+        details["rejection_reason"] = rejection_reason[:500]
+    session.add(AuditLog(
+        actor_user_id=actor_user_id, action=f"manual_payment_{decision}",
+        entity_type="payment", entity_id=str(payment.id), details_json=details,
+    ))
+    telegram_id = await session.scalar(select(User.telegram_id).where(User.id == order.user_id))
+    if telegram_id:
+        status_fa = "تأیید شد" if payment.status == "verified" else "رد شد"
+        notice = (
+            f"وضعیت پرداخت شماره {payment.id}: {status_fa}.\n"
+            + ("سفارش پس از تکمیل مبلغ فاکتور، پرداخت‌شده محسوب می‌شود."
+               if payment.status == "verified"
+               else f"دلیل: {rejection_reason or 'برای پیگیری با پشتیبانی تماس بگیرید.'}")
+        )
+        stage_notification(
+            session, dedupe_key=f"payment:{payment.id}:{payment.status}",
+            recipient_telegram_id=int(telegram_id), message_text=notice,
+        )
+    await session.commit()
+    return payment, int(telegram_id)
+
+
+async def list_pending_product_payments(session: AsyncSession, limit: int = 30):
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    return (await session.execute(
+        select(Payment, Invoice.invoice_number, ProductOrder.order_number,
+               ProductOrder.user_id, User.telegram_id)
+        .join(Invoice, Payment.invoice_id == Invoice.id)
+        .join(ProductOrder, Invoice.product_order_id == ProductOrder.id)
+        .join(User, ProductOrder.user_id == User.id)
+        .where(Payment.status == PaymentStatus.PENDING.value)
+        .order_by(Payment.created_at.asc(), Payment.id.asc()).limit(limit)
+    )).all()

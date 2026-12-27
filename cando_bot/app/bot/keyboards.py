@@ -1,0 +1,94 @@
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
+
+
+def main_menu() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="📚 مشاهده دوره‌ها"), KeyboardButton(text="🛍 محصولات مستقل")],
+            [KeyboardButton(text="📝 ثبت‌نام"), KeyboardButton(text="🎯 تعیین سطح")],
+            [KeyboardButton(text="💳 وضعیت مالی"), KeyboardButton(text="ℹ️ درباره کندو")],
+            [KeyboardButton(text="☎️ ارتباط با پشتیبانی")],
+        ], resize_keyboard=True,
+    )
+
+
+def channel_keyboard(url: str | None = None) -> InlineKeyboardMarkup:
+    rows = []
+    if url:
+        rows.append([InlineKeyboardButton(text="عضویت در کانال", url=url)])
+    rows.append([InlineKeyboardButton(text="بررسی عضویت", callback_data="check_membership")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def course_pagination_keyboard(page: int, total: int, page_size: int = 10) -> InlineKeyboardMarkup | None:
+    pages = max(1, (total + page_size - 1) // page_size)
+    buttons = []
+    if page > 1:
+        buttons.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"courses:{page - 1}"))
+    buttons.append(InlineKeyboardButton(text=f"{page} از {pages}", callback_data="courses:noop"))
+    if page < pages:
+        buttons.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"courses:{page + 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[buttons]) if buttons else None
+
+
+def registration_courses_keyboard(offerings, page: int, total: int, page_size: int = 10) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=f"{item.title[:45]} · {item.sessions} جلسه",
+            callback_data=f"register_course:{item.id}",
+        )]
+        for item in offerings
+    ]
+    pages = max(1, (total + page_size - 1) // page_size)
+    navigation = []
+    if page > 1:
+        navigation.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"register_page:{page - 1}"))
+    navigation.append(InlineKeyboardButton(text=f"{page} از {pages}", callback_data="register_page:noop"))
+    if page < pages:
+        navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"register_page:{page + 1}"))
+    if navigation:
+        rows.append(navigation)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_enrollments_keyboard(rows, page: int, total: int, page_size: int = 10) -> InlineKeyboardMarkup:
+    keyboard = []
+    for row in rows:
+        enrollment = row[0]
+        keyboard.append([
+            InlineKeyboardButton(
+                text=f"تأیید #{enrollment.id}",
+                callback_data=f"admin_enrollment:confirmed:{enrollment.id}:{page}",
+            ),
+            InlineKeyboardButton(
+                text=f"رد #{enrollment.id}",
+                callback_data=f"admin_enrollment:cancelled:{enrollment.id}:{page}",
+            ),
+        ])
+    pages = max(1, (total + page_size - 1) // page_size)
+    navigation = []
+    if page > 1:
+        navigation.append(InlineKeyboardButton(
+            text="⬅️ قبلی", callback_data=f"admin_enrollments_page:{page - 1}"
+        ))
+    navigation.append(InlineKeyboardButton(
+        text=f"{page} از {pages}", callback_data="admin_enrollments_page:noop"
+    ))
+    if page < pages:
+        navigation.append(InlineKeyboardButton(
+            text="بعدی ➡️", callback_data=f"admin_enrollments_page:{page + 1}"
+        ))
+    if navigation:
+        keyboard.append(navigation)
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def admin_students_pagination_keyboard(page: int, total: int, page_size: int = 10) -> InlineKeyboardMarkup | None:
+    pages = max(1, (total + page_size - 1) // page_size)
+    buttons = []
+    if page > 1:
+        buttons.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"admin_students_page:{page - 1}"))
+    buttons.append(InlineKeyboardButton(text=f"{page} از {pages}", callback_data="admin_students_page:noop"))
+    if page < pages:
+        buttons.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"admin_students_page:{page + 1}"))
+    return InlineKeyboardMarkup(inline_keyboard=[buttons]) if buttons else None

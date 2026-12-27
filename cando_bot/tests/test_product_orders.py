@@ -1,0 +1,107 @@
+import inspect
+
+from app.services import product_orders
+
+
+def test_product_checkout_is_separate_from_course_enrollment():
+    source = inspect.getsource(product_orders.create_product_order)
+    assert 'LearningProduct.is_independent_sale.is_(True)' in source
+    assert 'ProductOrderItem' in source
+    assert 'Invoice(' in source
+    assert 'Enrollment(' not in source
+
+
+def test_manual_payment_requires_owner_and_caps_amount_to_remaining():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert 'order.user_id != user_id' in source
+    assert 'amount_irr > remaining' in source
+    assert 'PaymentStatus.PENDING.value' in source
+
+
+def test_payment_review_is_admin_audited_and_notifies_order_owner():
+    source = inspect.getsource(product_orders.review_manual_payment)
+    assert 'PaymentStatus.VERIFIED.value' in source
+    assert 'PaymentStatus.REJECTED.value' in source
+    assert 'AuditLog(' in source
+    assert 'OrderStatus.PAID.value' in source
+    assert 'telegram_id' in source
+
+
+def test_product_order_service_functions_are_async():
+    for function in (
+        product_orders.create_product_order,
+        product_orders.submit_manual_payment,
+        product_orders.review_manual_payment,
+        product_orders.list_pending_product_payments,
+    ):
+        assert inspect.iscoroutinefunction(function)
+
+
+def test_telegram_handlers_expose_pack_checkout_and_admin_review():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    for command in ("buy_pack", "pay_invoice", "pack_payments", "pack_payment_decide"):
+        assert f'Command("{command}")' in source
+    assert "submit_manual_payment(" in source
+    assert "review_manual_payment(" in source
+    assert 'split(maxsplit=3)' in source
+
+
+def test_attendance_and_management_report_commands_are_admin_scoped():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    for command in ("attendance", "attendance_report", "reports"):
+        assert f'Command("{command}")' in source
+    assert source.count('if await _admin_user(message.from_user.id) is None:') >= 2
+    assert "mark_attendance(" in source
+    assert "get_course_attendance_report(" in source
+    assert "get_management_summary(" in source
+
+
+def test_payment_schema_rejects_nonpositive_amounts_and_unknown_statuses():
+    from app.db.models import Payment
+
+    checks = {item.name: str(item.sqltext) for item in Payment.__table__.constraints
+              if getattr(item, "sqltext", None) is not None}
+    assert "amount_irr > 0" in checks["ck_payment_amount_positive"]
+    assert "pending" in checks["ck_payment_status_valid"]
+    assert "verified" in checks["ck_payment_status_valid"]
+    assert "rejected" in checks["ck_payment_status_valid"]
+    assert "refunded" in checks["ck_payment_status_valid"]
+
+
+def test_manual_payment_rejects_oversized_metadata_before_database_access():
+    import asyncio
+    import pytest
+
+    class UnusedSession:
+        async def scalar(self, statement):
+            raise AssertionError("Database must not be queried for invalid input")
+
+    async def run_checks():
+        with pytest.raises(ValueError, match="۱۰۰ نویسه"):
+            await product_orders.submit_manual_payment(
+                UnusedSession(), user_id=1, invoice_number="INV-1", amount_irr=100,
+                tracking_code="x" * 101,
+            )
+        with pytest.raises(ValueError, match="شناسه رسید"):
+            await product_orders.submit_manual_payment(
+                UnusedSession(), user_id=1, invoice_number="INV-1", amount_irr=100,
+                receipt_file_id="x" * 251,
+            )
+        with pytest.raises(ValueError, match="روش پرداخت"):
+            await product_orders.submit_manual_payment(
+                UnusedSession(), user_id=1, invoice_number="INV-1", amount_irr=100,
+                method="x" * 41,
+            )
+
+    asyncio.run(run_checks())
+
+
+def test_payment_integrity_migration_follows_fsm_scope():
+    from pathlib import Path
+    migration = Path("alembic/versions/0007_payment_integrity.py").read_text(encoding="utf-8")
+    assert 'revision = "0007_payment_integrity"' in migration
+    assert 'down_revision = "0006_fsm_scope"' in migration
+    assert "ck_payment_amount_positive" in migration
+    assert "ck_payment_status_valid" in migration
