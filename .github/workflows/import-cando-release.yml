@@ -30,10 +30,29 @@ jobs:
                   p = PurePosixPath(item.filename)
                   if p.is_absolute() or ".." in p.parts or ".git" in p.parts:
                       raise SystemExit(f"Unsafe archive path: {item.filename}")
-                  if item.filename == ".env":
-                      raise SystemExit("Refusing to extract a real .env file")
+                  if p.name == ".env" or (p.name.startswith(".env.") and p.name != ".env.example"):
+                      raise SystemExit(f"Refusing to extract a secret environment file: {item.filename}")
               z.extractall(".")
           PY
+      - name: Protect local data and secrets from future commits
+        run: |
+          cat >> .gitignore <<'EOF'
+          # Local secrets, databases, and source spreadsheets
+          .env
+          .env.*
+          !.env.example
+          *.xlsx
+          *.xls
+          *.xlsm
+          *.db
+          *.sqlite
+          *.sqlite3
+          *.pem
+          *.key
+          *.p12
+          *.pfx
+          secrets/
+          EOF
       - name: Remove uploaded archive and commit source
         run: |
           rm -f release/cando_bot_v6_deployment_ready.zip
