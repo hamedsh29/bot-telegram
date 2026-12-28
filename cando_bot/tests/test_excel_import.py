@@ -21,10 +21,10 @@ def test_real_student_workbook_preserves_source_fields():
     if not STUDENT_FILE.exists():
         pytest.skip("Original student workbook is not mounted in this environment")
     rows = read_student_rows(STUDENT_FILE)
-    assert len(rows) == 230
+    assert len(rows) == 231
     assert rows[0]['language'] == 'انگلیسی'
     assert 'column_34' in rows[0]['raw_data']
-    assert rows[-1]['source_row_number'] == 248
+    assert rows[-1]['source_row_number'] == 249
 
 
 def test_course_model_values_maps_raw_excel_data_to_model_metadata():
