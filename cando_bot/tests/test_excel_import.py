@@ -78,6 +78,22 @@ def test_preview_flags_duplicate_ids_and_mobiles_without_exposing_values():
     assert "secret-phone" not in rendered
 
 
+def test_preview_flags_malformed_identifier_formats_without_exposing_values():
+    courses = []
+    students = [
+        {"source_row_number": 12, "national_code": "bad-secret-id", "student_mobile": "bad-secret-phone", "father_mobile": "09123456789"},
+        {"source_row_number": 13, "national_code": "0012345678", "student_mobile": "09123456789", "father_mobile": "bad-father-phone"},
+    ]
+    report = summarize_import(courses, students)
+    rendered = str(report)
+    assert report["students"]["invalid_national_code_format_rows"] == [12]
+    assert report["students"]["invalid_student_mobile_format_rows"] == [12]
+    assert report["students"]["invalid_father_mobile_format_rows"] == [13]
+    assert "bad-secret-id" not in rendered
+    assert "bad-secret-phone" not in rendered
+    assert "bad-father-phone" not in rendered
+
+
 def test_course_model_values_maps_raw_excel_data_to_model_metadata():
     item = {
         "course_code": "C1", "language": "انگلیسی", "title": "عنوان",
