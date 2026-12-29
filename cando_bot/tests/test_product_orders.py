@@ -185,3 +185,11 @@ def test_free_course_invoice_does_not_offer_payment_command():
     from pathlib import Path
     handler = Path("app/bot/handlers.py").read_text(encoding="utf-8")
     assert 'if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد."' in handler
+
+
+def test_payment_submission_audits_real_payment_id_and_blocks_duplicate_tracking():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert 'await session.flush()' in source
+    assert 'entity_id=str(payment.id)' in source
+    assert 'duplicate_tracking' in source
+    assert 'این کد رهگیری قبلاً برای همین فاکتور ثبت شده است' in source
