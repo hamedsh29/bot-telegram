@@ -6,17 +6,21 @@ from app.services.attendance import mark_attendance, build_course_attendance_que
 
 
 class FakeSession:
-    def __init__(self, enrollment=None, attendance=None, course=None, student=None, recipient=None):
+    def __init__(self, enrollment=None, attendance=None, course=None, student=None, recipient=None, actor=None, teacher_assignment=None):
         self.enrollment = enrollment
         self.attendance = attendance
         self.course = course
         self.student = student
         self.recipient = recipient
+        self.actor = actor or SimpleNamespace(id=2, is_admin=True, is_teacher=False)
+        self.teacher_assignment = teacher_assignment
         self.added = []
         self.committed = False
         self._scalar_calls = 0
 
     async def scalar(self, statement):
+        if "teacher_course_assignments" in str(statement):
+            return self.teacher_assignment
         self._scalar_calls += 1
         values = (self.enrollment, self.course, self.attendance, None, self.recipient)
         return values[self._scalar_calls - 1] if self._scalar_calls <= len(values) else None
@@ -28,8 +32,12 @@ class FakeSession:
         return None
 
     async def get(self, model, key):
-        from app.db.models import StudentProfile
-        return self.student if model is StudentProfile else None
+        from app.db.models import StudentProfile, User
+        if model is StudentProfile:
+            return self.student
+        if model is User:
+            return self.actor
+        return None
 
     async def commit(self):
         self.committed = True
@@ -140,3 +148,31 @@ def test_attendance_schema_includes_absence_followup_table():
     table = Base.metadata.tables["absence_followups"]
     assert "attendance_id" in table.c
     assert "contact_note" in table.c
+
+
+def test_attendance_rejects_user_without_admin_or_assigned_teacher_role():
+    enrollment, course, existing = _fixtures()
+    actor = SimpleNamespace(id=2, is_admin=False, is_teacher=False)
+    session = FakeSession(enrollment, existing, course, actor=actor)
+    with pytest.raises(PermissionError, match="مدیر یا مدرس"):
+        asyncio.run(mark_attendance(session, 9, 1, True, 2))
+    assert session.committed is False
+
+
+def test_teacher_can_mark_attendance_only_for_assigned_course():
+    enrollment, course, existing = _fixtures()
+    actor = SimpleNamespace(id=2, is_admin=False, is_teacher=True)
+    session = FakeSession(enrollment, existing, course, actor=actor, teacher_assignment=None)
+    with pytest.raises(PermissionError, match="اختصاص داده نشده"):
+        asyncio.run(mark_attendance(session, 9, 1, True, 2))
+    assert session.committed is False
+
+
+def test_assigned_teacher_can_mark_attendance():
+    enrollment, course, existing = _fixtures()
+    actor = SimpleNamespace(id=2, is_admin=False, is_teacher=True)
+    session = FakeSession(enrollment, existing, course, actor=actor, teacher_assignment=99)
+    record, previous = asyncio.run(mark_attendance(session, 9, 1, True, 2))
+    assert record.attended is True
+    assert previous is None
+    assert session.committed is True
