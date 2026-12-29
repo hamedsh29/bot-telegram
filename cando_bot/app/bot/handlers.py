@@ -339,17 +339,18 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             await message.answer("\n\n".join(lines))
     elif action == "product_payments":
         async with SessionFactory() as session:
-            rows = await list_pending_product_payments(session, limit=10)
+            rows = await list_pending_payments(session, limit=10)
         if not rows:
-            await message.answer("پرداخت محصول مستقلی در انتظار بررسی نیست.")
+            await message.answer("پرداختی در انتظار بررسی نیست.")
         else:
-            lines = ["🛍 پرداخت‌های محصولات مستقل"]
-            for payment, invoice_no, order_no, user_id, telegram_id in rows:
+            lines = ["💳 پرداخت‌های دوره‌ها و محصولات مستقل"]
+            for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
+                source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
                 lines.append(
-                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | سفارش {order_no}\n"
+                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
                     f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
-                    f"تأیید: /pack_payment_decide {payment.id} verified | "
-                    f"رد: /pack_payment_decide {payment.id} rejected"
+                    f"تأیید: /payment_decide {payment.id} verified | "
+                    f"رد: /payment_decide {payment.id} rejected"
                 )
             await message.answer("\n\n".join(lines))
     elif action == "attendance":
@@ -1077,6 +1078,7 @@ async def admin_issue_course_invoice(message: Message) -> None:
     )
 
 
+@router.message(Command("payments"))
 @router.message(Command("pack_payments"))
 async def admin_pack_payments(message: Message) -> None:
     if await _admin_user(message.from_user.id) is None:
@@ -1100,6 +1102,7 @@ async def admin_pack_payments(message: Message) -> None:
     await message.answer("\n\n".join(lines))
 
 
+@router.message(Command("payment_decide"))
 @router.message(Command("pack_payment_decide"))
 async def admin_pack_payment_decide(message: Message) -> None:
     admin = await _admin_user(message.from_user.id)
