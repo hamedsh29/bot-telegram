@@ -18,6 +18,12 @@ def _source_identity(path: str | Path) -> str:
     return f"sha256:{digest}"
 
 
+def _department_slug(name: str) -> str:
+    """Stable slug that cannot collide merely because names share a long prefix."""
+    digest = sha256(name.encode("utf-8")).hexdigest()[:32]
+    return f"dept-{digest}"
+
+
 def _clean(value: Any) -> str | None:
     if value is None:
         return None
@@ -115,14 +121,8 @@ def read_student_rows(path: str | Path) -> list[dict[str, Any]]:
 
 def summarize_import(course_rows: list[dict[str, Any]], student_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a privacy-safe preview; never include names, IDs, or phone values."""
-    codes = Counter(
-        row["national_code"] for row in student_rows
-        if row.get("national_code")
-    )
-    mobiles = Counter(
-        row["student_mobile"] for row in student_rows
-        if row.get("student_mobile")
-    )
+    codes = Counter(row["national_code"] for row in student_rows if row.get("national_code"))
+    mobiles = Counter(row["student_mobile"] for row in student_rows if row.get("student_mobile"))
     duplicate_code_rows = [
         row["source_row_number"] for row in student_rows
         if row.get("national_code") and codes[row["national_code"]] > 1
@@ -142,26 +142,11 @@ def summarize_import(course_rows: list[dict[str, Any]], student_rows: list[dict[
         },
         "students": {
             "rows": len(student_rows),
-            "missing_name_rows": [
-                row["source_row_number"] for row in student_rows
-                if not row.get("full_name")
-            ],
-            "missing_national_code_rows": [
-                row["source_row_number"] for row in student_rows
-                if not row.get("national_code")
-            ],
-            "missing_student_mobile_rows": [
-                row["source_row_number"] for row in student_rows
-                if not row.get("student_mobile")
-            ],
-            "missing_father_mobile_rows": [
-                row["source_row_number"] for row in student_rows
-                if not row.get("father_mobile")
-            ],
-            "missing_birth_date_rows": [
-                row["source_row_number"] for row in student_rows
-                if not row.get("birth_date")
-            ],
+            "missing_name_rows": [row["source_row_number"] for row in student_rows if not row.get("full_name")],
+            "missing_national_code_rows": [row["source_row_number"] for row in student_rows if not row.get("national_code")],
+            "missing_student_mobile_rows": [row["source_row_number"] for row in student_rows if not row.get("student_mobile")],
+            "missing_father_mobile_rows": [row["source_row_number"] for row in student_rows if not row.get("father_mobile")],
+            "missing_birth_date_rows": [row["source_row_number"] for row in student_rows if not row.get("birth_date")],
             "duplicate_national_code_rows": duplicate_code_rows,
             "duplicate_student_mobile_rows": duplicate_mobile_rows,
         },
@@ -200,14 +185,11 @@ async def import_courses(
             async with session.begin_nested():
                 dept = await session.scalar(select(Department).where(Department.name == item["department"]))
                 if dept is None:
-                    slug = "dept-" + item["department"].encode("utf-8").hex()[:32]
-                    dept = Department(name=item["department"], slug=slug)
+                    dept = Department(name=item["department"], slug=_department_slug(item["department"]))
                     session.add(dept)
                     await session.flush()
                 existing = await session.scalar(
-                    select(CourseOffering).where(
-                        CourseOffering.source_row_number == item["source_row_number"]
-                    )
+                    select(CourseOffering).where(CourseOffering.source_row_number == item["source_row_number"])
                 )
                 values = course_model_values(item, dept.id)
                 if existing:
