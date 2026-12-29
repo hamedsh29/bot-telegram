@@ -7,7 +7,7 @@ import logging
 from sqlalchemy import select
 
 from app.bot.keyboards import (
-    admin_enrollments_keyboard, admin_students_pagination_keyboard, channel_keyboard,
+    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, channel_keyboard,
     course_pagination_keyboard, main_menu, registration_courses_keyboard,
 )
 from app.config import settings
@@ -153,15 +153,70 @@ async def _send_pending_enrollments(target, page: int = 1) -> None:
 
 @router.message(Command("admin"))
 async def admin_panel(message: Message) -> None:
-    admin = await _admin_user(message.from_user.id)
-    if admin is None:
+    if await _admin_user(message.from_user.id) is None:
         await message.answer("دسترسی به پنل مدیریت برای این حساب مجاز نیست.")
         return
     await message.answer(
-        "پنل مدیریت کندو\nبرای بررسی درخواست‌های ثبت‌نام از گزینه زیر استفاده کنید.",
-        reply_markup=None,
+        "🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:",
+        reply_markup=admin_dashboard_keyboard(),
     )
-    await _send_pending_enrollments(message)
+
+
+@router.callback_query(F.data.startswith("admin_dashboard:"))
+async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> None:
+    if await _admin_user(callback.from_user.id) is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    action = callback.data.split(":", 1)[1]
+    message = callback.message
+    if message is None:
+        await callback.answer()
+        return
+    if action == "enrollments":
+        await _send_pending_enrollments(message)
+    elif action == "students":
+        await state.clear()
+        await state.set_state(StudentSearchStates.query)
+        await message.answer("عبارت جست‌وجو را ارسال کنید: نام، شماره همراه یا کد ملی. برای لغو /cancel را بفرستید.")
+    elif action == "management":
+        async with SessionFactory() as session:
+            summary = await get_management_summary(session)
+        await message.answer(
+            "📊 خلاصه مدیریتی کندو\\n"
+            f"ثبت‌نام‌های در انتظار: {summary['pending_enrollments']}\\n"
+            f"درخواست‌های تعیین سطح باز: {summary['open_placement_tests']}\\n"
+            f"فاکتورهای دارای مانده: {summary['unpaid_invoice_count']}\\n"
+            f"مجموع مانده قطعی: {_format_irr(summary['outstanding_irr'])}\\n"
+            f"پرداخت‌های در انتظار بررسی: {summary['pending_payment_count']}\\n"
+            f"مبلغ پرداخت‌های در انتظار بررسی: {_format_irr(summary['pending_payment_irr'])}"
+        )
+    elif action == "finance":
+        async with SessionFactory() as session:
+            report = await get_finance_report(session)
+        await message.answer(
+            "💰 گزارش مالی کندو\\n"
+            f"فاکتورهای دوره: {report['course_invoice_count']} | {_format_irr(report['course_invoice_total_irr'])}\\n"
+            f"فاکتورهای محصولات: {report['product_invoice_count']} | {_format_irr(report['product_invoice_total_irr'])}\\n"
+            f"پرداخت تأییدشده: {report['verified_payment_count']} | {_format_irr(report['verified_payment_irr'])}\\n"
+            f"در انتظار بررسی: {report['pending_payment_count']} | {_format_irr(report['pending_payment_irr'])}\\n"
+            f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {_format_irr(report['refunded_payment_irr'])}"
+        )
+    elif action == "debtors":
+        await message.answer("گزارش بدهکاران: /debtors\\nگزارش تفکیکی مالی: /finance_report")
+    elif action == "placement":
+        await message.answer("مدیریت درخواست‌های تعیین سطح: /placement\\nثبت نتیجه تعیین سطح: /placement_decide")
+    elif action == "teachers":
+        await message.answer("گزارش‌های هفتگی مدرسان: /teacher_reports")
+    elif action == "absence":
+        await message.answer("غیبت‌های نیازمند پیگیری: /absence_followups")
+    elif action == "product_payments":
+        await message.answer("پرداخت‌های محصولات مستقل: /pack_payments")
+    elif action == "attendance":
+        await message.answer("گزارش حضور و غیاب: /attendance_report\\nثبت حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+    else:
+        await callback.answer("گزینه ناشناخته است.", show_alert=True)
+        return
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("admin_enrollments_page:"))
