@@ -35,6 +35,7 @@ def test_product_order_service_functions_are_async():
         product_orders.submit_manual_payment,
         product_orders.review_manual_payment,
         product_orders.list_pending_product_payments,
+        product_orders.list_pending_payments,
     ):
         assert inspect.iscoroutinefunction(function)
 
@@ -129,3 +130,38 @@ def test_payment_audit_does_not_store_tracking_code():
     source = inspect.getsource(product_orders.submit_manual_payment)
     assert '"tracking_code": payment.tracking_code' not in source
     assert '"invoice_number": invoice_number' in source
+
+
+def test_course_invoice_payment_is_supported_and_separate_from_pack_checkout():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert 'invoice.enrollment_id is not None' in source
+    assert 'enrollment.status not in {"confirmed", "completed"}' in source
+    review = inspect.getsource(product_orders.review_manual_payment)
+    assert 'elif invoice.enrollment_id is not None' in review
+    assert 'This workflow only reviews independent product orders' not in review
+
+
+def test_pending_payment_queue_includes_course_and_product_invoices():
+    source = inspect.getsource(product_orders.list_pending_payments)
+    assert 'outerjoin(Enrollment' in source
+    assert 'outerjoin(ProductOrder' in source
+    assert 'StudentProfile.user_id' in source
+
+
+def test_course_invoice_issuance_is_admin_only_and_idempotent():
+    from app.services import course_invoices
+    source = inspect.getsource(course_invoices.issue_course_invoice)
+    assert 'actor is None or not actor.is_admin' in source
+    assert 'enrollment.status not in {"confirmed", "completed"}' in source
+    assert 'Invoice.enrollment_id == enrollment.id' in source
+    assert 'course.price_irr' in source
+    assert 'stage_notification(' in source
+
+
+def test_telegram_admin_has_course_invoice_command_and_unified_payment_queue():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("course_invoice")' in source
+    assert 'issue_course_invoice(' in source
+    assert 'list_pending_payments(session, limit=30)' in source
+    assert 'تمام پرداخت‌های در انتظار بررسی' in source
