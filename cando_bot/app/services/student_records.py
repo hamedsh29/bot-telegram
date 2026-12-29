@@ -62,7 +62,7 @@ async def update_student_profile(
     notes: str | None = None,
     actor_user_id: int | None = None,
 ) -> StudentProfile:
-    """Update editable learner fields and persist a before/after audit entry atomically."""
+    """Update editable learner fields and audit changed field names without storing PII."""
     profile = await session.scalar(
         select(StudentProfile).where(StudentProfile.id == student_id).with_for_update()
     )
@@ -101,7 +101,7 @@ async def update_student_profile(
             action="student_profile_updated",
             entity_type="student_profile",
             entity_id=str(profile.id),
-            details_json={"changes": changes},
+            details_json={"changed_fields": changes},
         ))
     await session.commit()
     return profile
