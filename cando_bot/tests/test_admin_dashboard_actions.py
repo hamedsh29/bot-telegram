@@ -11,14 +11,14 @@ def test_admin_dashboard_actions_are_admin_only_and_load_live_data():
     assert handler.index("_admin_user(callback.from_user.id)") < handler.index('if action == "enrollments":')
     assert 'show_alert=True' in handler
 
-    expected_live_actions = dict({
-        '"management": "get_management_summary"',
-        '"finance": "get_finance_report"',
-        '"debtors": "get_debtors_report"',
-        '"placement": "list_placement_requests"',
-        '"teachers": "list_weekly_reports"',
-        '"absence": "list_pending_absence_followups"',
-        '"product_payments": "list_pending_product_payments"',
+    expected_live_actions = {
+        '"management"': "get_management_summary",
+        '"finance"': "get_finance_report",
+        '"debtors"': "get_debtors_report",
+        '"placement"': "list_placement_requests",
+        '"teachers"': "list_weekly_reports",
+        '"absence"': "list_pending_absence_followups",
+        '"product_payments"': "list_pending_product_payments",
     }
     for action, service in expected_live_actions.items():
         assert f' action == {action}' in handler
