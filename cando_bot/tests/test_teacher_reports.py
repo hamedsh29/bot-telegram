@@ -7,7 +7,8 @@ from sqlalchemy import inspect
 
 from app.db.base import Base
 from app.db.models import CourseOffering, TeacherCourseAssignment, TeacherWeeklyReport, User
-from app.services.teacher_reports import (set_teacher_access, submit_weekly_report,\n    assign_teacher_course, unassign_teacher_course, list_teacher_courses)
+from app.services.teacher_reports import (set_teacher_access, submit_weekly_report,
+    assign_teacher_course, unassign_teacher_course, list_teacher_courses)
 
 
 def test_teacher_report_schema_and_unique_constraint():
