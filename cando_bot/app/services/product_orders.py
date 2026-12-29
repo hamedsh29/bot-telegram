@@ -110,8 +110,7 @@ async def submit_manual_payment(
     session.add(AuditLog(
         actor_user_id=user_id, action="manual_payment_submitted",
         entity_type="payment", entity_id="pending",
-        details_json={"invoice_number": invoice_number, "amount_irr": amount_irr,
-                      "tracking_code": payment.tracking_code},
+        details_json={"invoice_number": invoice_number, "amount_irr": amount_irr},
     ))
     await session.commit()
     await session.refresh(payment)
@@ -134,7 +133,9 @@ async def review_manual_payment(
         raise LookupError("Payment not found")
     if payment.status != PaymentStatus.PENDING.value:
         raise ValueError("Payment is no longer pending review")
-    invoice = await session.get(Invoice, payment.invoice_id)
+    invoice = await session.scalar(select(Invoice).where(
+        Invoice.id == payment.invoice_id,
+    ).with_for_update())
     if invoice is None or invoice.product_order_id is None:
         raise ValueError("This workflow only reviews independent product orders")
     order = await session.scalar(select(ProductOrder).where(
@@ -151,8 +152,9 @@ async def review_manual_payment(
             Payment.invoice_id == invoice.id,
             Payment.status == PaymentStatus.VERIFIED.value,
         ))
-        # Include the payment just transitioned to verified.
-        if int(verified_total or 0) >= int(invoice.amount_irr):
+        if int(verified_total or 0) > int(invoice.amount_irr):
+            raise ValueError("مجموع پرداخت‌های تأییدشده از مبلغ فاکتور بیشتر می‌شود")
+        if int(verified_total or 0) == int(invoice.amount_irr):
             order.status = OrderStatus.PAID.value
     details = {"previous_status": old_status, "new_status": decision,
                "amount_irr": int(payment.amount_irr)}
