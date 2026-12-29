@@ -22,7 +22,7 @@ from app.services.finance import get_user_financial_summary
 from app.services.attendance import (mark_attendance, get_course_attendance_report,
     list_pending_absence_followups, mark_absence_contacted)
 from app.services.reports import get_management_summary, get_finance_report, get_debtors_report
-from app.services.teacher_reports import set_teacher_access, submit_weekly_report, list_weekly_reports
+from app.services.teacher_reports import (set_teacher_access, submit_weekly_report, list_weekly_reports,\n    list_teacher_courses, assign_teacher_course, unassign_teacher_course)
 from datetime import date
 from app.services.product_orders import (
     create_product_order, submit_manual_payment, review_manual_payment,
@@ -1277,6 +1277,52 @@ async def admin_teacher_access(message: Message) -> None:
     await message.answer(f"دسترسی مدرس برای کاربر {user.telegram_id}: {'فعال' if user.is_teacher else 'غیرفعال'}")
 
 
+@router.message(Command("teacher_assign"))
+async def admin_teacher_assign_course(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer("قالب: /teacher_assign <شناسه تلگرام مدرس> <شناسه دوره>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        teacher_id, course_id = int(parts[1].translate(digits)), int(parts[2].translate(digits))
+        async with SessionFactory() as session:
+            await assign_teacher_course(
+                session, teacher_telegram_id=teacher_id, course_id=course_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError) as exc:
+        await message.answer(f"اختصاص دوره انجام نشد: {exc}")
+        return
+    await message.answer(f"دوره #{course_id} به مدرس {teacher_id} اختصاص داده شد.")
+
+
+@router.message(Command("teacher_unassign"))
+async def admin_teacher_unassign_course(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer("قالب: /teacher_unassign <شناسه تلگرام مدرس> <شناسه دوره>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        teacher_id, course_id = int(parts[1].translate(digits)), int(parts[2].translate(digits))
+        async with SessionFactory() as session:
+            removed = await unassign_teacher_course(
+                session, teacher_telegram_id=teacher_id, course_id=course_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError) as exc:
+        await message.answer(f"لغو تخصیص دوره انجام نشد: {exc}")
+        return
+    await message.answer("تخصیص دوره لغو شد." if removed else "این دوره قبلاً به این مدرس اختصاص نداشته است.")
+
+
 @router.message(Command("teacher"))
 async def teacher_panel(message: Message) -> None:
     async with SessionFactory() as session:
@@ -1302,7 +1348,15 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
                 "/teacher_report <شناسه دوره> <تاریخ شروع هفته YYYY-MM-DD> <جلسات> <حاضر> <غایب> | <مباحث> | <چالش‌ها>"
             )
         elif action == "courses":
-            await callback.message.answer("برای مشاهده دوره‌های فعال از /courses استفاده کنید. شناسه دوره در گزارش هفتگی لازم است.")
+            async with SessionFactory() as session:
+                courses = await list_teacher_courses(session, user.id)
+            if not courses:
+                await callback.message.answer("هنوز دوره‌ای به حساب شما اختصاص داده نشده است. با مدیر کندو هماهنگ کنید.")
+            else:
+                lines = ["📚 دوره‌های اختصاص‌یافته به شما:"]
+                lines.extend(f"#{course.id} | {course.title}" for course in courses)
+                lines.append("برای ثبت گزارش از شناسه یکی از همین دوره‌ها استفاده کنید.")
+                await callback.message.answer("\\n".join(lines))
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
