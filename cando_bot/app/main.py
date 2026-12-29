@@ -19,6 +19,7 @@ async def main() -> None:
     logging.basicConfig(
         level=getattr(logging, settings.bot_log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        force=True,
     )
     logger.info("CANDO bot process starting; BOT_TOKEN configured=%s", bool(settings.bot_token))
     if not settings.bot_token:
