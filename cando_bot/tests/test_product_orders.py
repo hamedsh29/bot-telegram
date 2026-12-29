@@ -174,3 +174,14 @@ def test_admin_payment_commands_keep_legacy_aliases_and_add_generic_names():
     assert 'Command("pack_payments")' in source
     assert 'Command("payment_decide")' in source
     assert 'Command("pack_payment_decide")' in source
+
+
+def test_free_course_invoice_does_not_offer_payment_command():
+    from app.services import course_invoices
+    service = inspect.getsource(course_invoices.issue_course_invoice)
+    assert 'course.price_irr' in service
+    assert 'amount_irr > 0' in service
+    assert 'این دوره رایگان است و نیازی به پرداخت ندارد.' in service
+    from pathlib import Path
+    handler = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد."' in handler
