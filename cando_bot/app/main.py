@@ -12,22 +12,45 @@ from app.db.session import engine
 from app.services.notification_worker import notification_worker_loop
 
 
+logger = logging.getLogger(__name__)
+
+
 async def main() -> None:
+    logging.basicConfig(
+        level=getattr(logging, settings.bot_log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logger.info("CANDO bot process starting; BOT_TOKEN configured=%s", bool(settings.bot_token))
     if not settings.bot_token:
-        raise RuntimeError("BOT_TOKEN is not configured. Copy .env.example to .env and set the token.")
-    logging.basicConfig(level=getattr(logging, settings.bot_log_level.upper(), logging.INFO))
+        raise RuntimeError("BOT_TOKEN is not configured. Set it in the Railway service Variables.")
+
     bot = Bot(token=settings.bot_token)
-    dp = Dispatcher(storage=SQLAlchemyFSMStorage(), events_isolation=SimpleEventIsolation())
-    dp.include_router(router)
-    worker_task = asyncio.create_task(notification_worker_loop(bot), name="cando-notification-worker")
+    worker_task = None
     try:
+        me = await bot.get_me()
+        logger.info("Telegram authentication successful; bot_id=%s", me.id)
+
+        dp = Dispatcher(
+            storage=SQLAlchemyFSMStorage(),
+            events_isolation=SimpleEventIsolation(),
+        )
+        dp.include_router(router)
+        worker_task = asyncio.create_task(
+            notification_worker_loop(bot),
+            name="cando-notification-worker",
+        )
+        logger.info("Starting Telegram long polling.")
         await dp.start_polling(bot)
+    except Exception:
+        logger.exception("CANDO bot startup or polling failed.")
+        raise
     finally:
-        worker_task.cancel()
-        try:
-            await worker_task
-        except asyncio.CancelledError:
-            pass
+        if worker_task is not None:
+            worker_task.cancel()
+            try:
+                await worker_task
+            except asyncio.CancelledError:
+                pass
         await bot.session.close()
         await engine.dispose()
 
