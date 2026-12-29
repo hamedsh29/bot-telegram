@@ -91,10 +91,7 @@ async def update_student_profile(
         "father_mobile": father_mobile,
         "notes": notes,
     }
-    changes = {
-        field: {"before": before[field], "after": after[field]}
-        for field in fields if before[field] != after[field]
-    }
+    changes = [field for field in fields if before[field] != after[field]]
     for field, value in after.items():
         setattr(profile, field, value)
 
