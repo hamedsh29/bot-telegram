@@ -22,7 +22,8 @@ from app.services.finance import get_user_financial_summary
 from app.services.attendance import (mark_attendance, get_course_attendance_report,
     list_pending_absence_followups, mark_absence_contacted)
 from app.services.reports import get_management_summary, get_finance_report, get_debtors_report
-from app.services.teacher_reports import (set_teacher_access, submit_weekly_report, list_weekly_reports,\n    list_teacher_courses, assign_teacher_course, unassign_teacher_course)
+from app.services.teacher_reports import (set_teacher_access, submit_weekly_report, list_weekly_reports,
+    list_teacher_courses, assign_teacher_course, unassign_teacher_course)
 from datetime import date
 from app.services.product_orders import (
     create_product_order, submit_manual_payment, review_manual_payment,
