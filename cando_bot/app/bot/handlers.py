@@ -1071,8 +1071,8 @@ async def admin_issue_course_invoice(message: Message) -> None:
         await message.answer(f"صدور فاکتور انجام نشد: {exc}")
         return
     await message.answer(
-        f"فاکتور دوره آماده است.\\nشماره: {invoice.invoice_number}\\n"
-        f"مبلغ: {_format_irr(invoice.amount_irr)}\\n"
+        f"فاکتور دوره آماده است.\nشماره: {invoice.invoice_number}\n"
+        f"مبلغ: {_format_irr(invoice.amount_irr)}\n"
         f"پرداخت زبان‌آموز: /pay_invoice {invoice.invoice_number} <مبلغ به ریال>"
     )
 
@@ -1083,14 +1083,15 @@ async def admin_pack_payments(message: Message) -> None:
         await message.answer("دسترسی غیرمجاز است.")
         return
     async with SessionFactory() as session:
-        rows = await list_pending_product_payments(session, limit=30)
+        rows = await list_pending_payments(session, limit=30)
     if not rows:
-        await message.answer("پرداخت مستقلی در انتظار بررسی نیست.")
+        await message.answer("پرداختی در انتظار بررسی نیست.")
         return
-    lines = ["پرداخت‌های مستقل در انتظار بررسی:"]
-    for payment, invoice_no, order_no, user_id, telegram_id in rows:
+    lines = ["تمام پرداخت‌های در انتظار بررسی (دوره و محصول مستقل):"]
+    for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
+        source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
         lines.append(
-            f"پرداخت #{payment.id} | فاکتور {invoice_no} | سفارش {order_no}\n"
+            f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
             f"مبلغ: {_format_irr(payment.amount_irr)} | کاربر: {telegram_id}\n"
             f"رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
             f"تأیید: /pack_payment_decide {payment.id} verified\n"
