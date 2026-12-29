@@ -1357,7 +1357,7 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
                 lines = ["📚 دوره‌های اختصاص‌یافته به شما:"]
                 lines.extend(f"#{course.id} | {course.title}" for course in courses)
                 lines.append("برای ثبت گزارش از شناسه یکی از همین دوره‌ها استفاده کنید.")
-                await callback.message.answer("\\n".join(lines))
+                await callback.message.answer("\n".join(lines))
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
