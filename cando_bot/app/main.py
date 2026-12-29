@@ -10,6 +10,9 @@ from app.bot.handlers import router
 from app.config import settings
 from app.db.session import engine
 from app.services.notification_worker import notification_worker_loop
+from app.db.session import SessionFactory
+from app.services.catalog import seed_catalog
+from app.services.course_catalog_seed import seed_course_offerings
 
 
 logger = logging.getLogger(__name__)
@@ -28,6 +31,12 @@ async def main() -> None:
     bot = Bot(token=settings.bot_token)
     worker_task = None
     try:
+        # Safe, idempotent bootstrap: reference catalog only; no personal records.
+        async with SessionFactory() as session:
+            await seed_catalog(session)
+            course_seed_result = await seed_course_offerings(session)
+        logger.info("Catalog bootstrap complete: %s", course_seed_result)
+
         me = await bot.get_me()
         logger.info("Telegram authentication successful; bot_id=%s", me.id)
 
