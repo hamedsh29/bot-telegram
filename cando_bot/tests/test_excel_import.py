@@ -6,6 +6,7 @@ from openpyxl import Workbook
 
 from app.services.excel_import import (
     _department_slug,
+    _integer,
     _source_identity,
     course_model_values,
     course_identity_matches,
@@ -15,6 +16,16 @@ from app.services.excel_import import (
     read_student_rows,
     summarize_import,
 )
+
+
+def test_integer_parser_rejects_malformed_or_fractional_values_instead_of_silently_zeroing():
+    import pytest
+    assert _integer("12") == 12
+    assert _integer(0) == 0
+    with pytest.raises(ValueError):
+        _integer("not-a-number")
+    with pytest.raises(ValueError):
+        _integer("12.5")
 
 
 def test_synthetic_course_workbook_reads_source_row_numbers(tmp_path: Path):
