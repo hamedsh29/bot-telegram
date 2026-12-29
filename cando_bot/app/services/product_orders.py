@@ -1,6 +1,6 @@
-"""Independent product checkout and manual payment review workflows.
+"""Independent product checkout and shared manual payment review workflows.
 
-All monetary values are integer IRR. This service never creates course enrollments.
+All monetary values are integer IRR. Course invoices are issued separately.
 """
 from __future__ import annotations
 
@@ -150,8 +150,8 @@ async def review_manual_payment(
     invoice = await session.scalar(select(Invoice).where(
         Invoice.id == payment.invoice_id,
     ).with_for_update())
-    if invoice is None or invoice.product_order_id is None:
-        raise ValueError("This workflow only reviews independent product orders")
+    if invoice is None or (invoice.product_order_id is None and invoice.enrollment_id is None):
+        raise ValueError("Invoice source is not configured")
     order = None
     owner_user_id = None
     if invoice.product_order_id is not None:
