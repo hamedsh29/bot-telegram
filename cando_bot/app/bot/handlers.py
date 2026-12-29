@@ -7,7 +7,7 @@ import logging
 from sqlalchemy import select
 
 from app.bot.keyboards import (
-    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, channel_keyboard,
+    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, teacher_dashboard_keyboard, support_dashboard_keyboard, channel_keyboard,
     course_pagination_keyboard, main_menu, registration_courses_keyboard,
 )
 from app.config import settings
@@ -1140,6 +1140,71 @@ async def admin_teacher_access(message: Message) -> None:
         await message.answer(f"تغییر دسترسی انجام نشد: {exc}")
         return
     await message.answer(f"دسترسی مدرس برای کاربر {user.telegram_id}: {'فعال' if user.is_teacher else 'غیرفعال'}")
+
+
+@router.message(Command("teacher"))
+async def teacher_panel(message: Message) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+    if user is None or not user.is_teacher:
+        await message.answer("دسترسی پنل مدرس برای این حساب فعال نیست.")
+        return
+    await message.answer("🧑‍🏫 پنل مدرس کندو", reply_markup=teacher_dashboard_keyboard())
+
+
+@router.callback_query(F.data.startswith("teacher_dashboard:"))
+async def teacher_dashboard_action(callback: CallbackQuery) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+    if user is None or not user.is_teacher:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    action = callback.data.split(":", 1)[1]
+    if callback.message:
+        if action == "report":
+            await callback.message.answer(
+                "برای ثبت گزارش هفتگی از این قالب استفاده کنید:\\n"
+                "/teacher_report <شناسه دوره> <تاریخ شروع هفته YYYY-MM-DD> <جلسات> <حاضر> <غایب> | <مباحث> | <چالش‌ها>"
+            )
+        elif action == "courses":
+            await callback.message.answer("برای مشاهده دوره‌های فعال از /courses استفاده کنید. شناسه دوره در گزارش هفتگی لازم است.")
+        else:
+            await callback.answer("گزینه ناشناخته است.", show_alert=True)
+            return
+    await callback.answer()
+
+
+@router.message(Command("support"))
+async def support_panel(message: Message) -> None:
+    if await _admin_user(message.from_user.id) is None:
+        await message.answer("دسترسی پنل پشتیبانی برای این حساب فعال نیست.")
+        return
+    await message.answer("📞 پنل پشتیبانی کندو", reply_markup=support_dashboard_keyboard())
+
+
+@router.callback_query(F.data.startswith("support_dashboard:"))
+async def support_dashboard_action(callback: CallbackQuery) -> None:
+    if await _admin_user(callback.from_user.id) is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    action = callback.data.split(":", 1)[1]
+    if callback.message:
+        if action == "absence":
+            async with SessionFactory() as session:
+                rows = await list_pending_absence_followups(session, limit=50)
+            if not rows:
+                await callback.message.answer("مورد غیبتِ در انتظار پیگیری وجود ندارد.")
+            else:
+                lines = ["غیبت‌های در انتظار پیگیری:"]
+                for case, session_no, enrollment_id, full_name, mobile, course_title, telegram_id in rows:
+                    lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
+                await callback.message.answer("\\n\\n".join(lines))
+        elif action == "enrollments":
+            await _send_pending_enrollments(callback.message)
+        else:
+            await callback.answer("گزینه ناشناخته است.", show_alert=True)
+            return
+    await callback.answer()
 
 
 @router.message(Command("teacher_report"))
