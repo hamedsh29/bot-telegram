@@ -42,8 +42,8 @@ async def create_staff_task(
     if category not in TASK_CATEGORIES:
         raise ValueError("دسته وظیفه باید support یا social_media باشد.")
     title, description = title.strip(), description.strip()
-    if not title or len(title) > 200 or not description:
-        raise ValueError("عنوان و شرح وظیفه الزامی است؛ عنوان حداکثر ۲۰۰ نویسه باشد.")
+    if not title or len(title) > 200 or not description or len(description) > 2500:
+        raise ValueError("عنوان و شرح وظیفه الزامی است؛ عنوان حداکثر ۲۰۰ و شرح حداکثر ۲۵۰۰ نویسه باشد.")
     actor = await session.get(User, actor_user_id)
     if actor is None or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند وظیفه ایجاد کند.")
@@ -147,3 +147,22 @@ async def update_staff_task_status(
             )
     await session.commit()
     return task
+
+
+
+async def list_all_staff_tasks(
+    session: AsyncSession, *, actor_user_id: int, category: str, limit: int = 50
+):
+    if category not in TASK_CATEGORIES:
+        raise ValueError("دسته وظیفه باید support یا social_media باشد.")
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("فقط مدیر می‌تواند فهرست وظایف کارکنان را مشاهده کند.")
+    statement = (
+        select(StaffTask, User.telegram_id)
+        .join(User, User.id == StaffTask.assigned_to_user_id)
+        .where(StaffTask.category == category)
+        .order_by(StaffTask.created_at.desc(), StaffTask.id.desc())
+        .limit(max(1, min(limit, 100)))
+    )
+    return (await session.execute(statement)).all()
