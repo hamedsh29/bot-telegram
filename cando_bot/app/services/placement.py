@@ -46,6 +46,9 @@ async def decide_placement_test(
 ) -> PlacementTest:
     if status not in {"scheduled", "in_progress", "completed", "cancelled"}:
         raise ValueError("Unsupported placement-test status")
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("تغییر نتیجه یا وضعیت تعیین سطح فقط برای مدیر مجاز است.")
     item = await session.scalar(select(PlacementTest).where(
         PlacementTest.id == test_id
     ).with_for_update())
@@ -57,6 +60,10 @@ async def decide_placement_test(
         raise ValueError("A completed test requires score and recommended level")
     if score is not None and not 0 <= float(score) <= 100:
         raise ValueError("score must be between 0 and 100")
+    if recommended_level is not None and len(recommended_level.strip()) > 100:
+        raise ValueError("recommended_level must be at most 100 characters")
+    if notes is not None and len(notes.strip()) > 2000:
+        raise ValueError("notes must be at most 2000 characters")
     old_status = item.status
     item.status = status
     item.score = score
