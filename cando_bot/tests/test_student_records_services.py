@@ -111,3 +111,21 @@ def test_placement_decision_rejects_non_admin_actor():
             FakeSession(), 5, status="completed", actor_user_id=22,
             score=80, recommended_level="B1",
         ))
+
+
+def test_student_profile_update_rejects_non_admin_actor_before_reading_profile():
+    import asyncio
+    import pytest
+    from types import SimpleNamespace
+
+    class FakeSession:
+        async def get(self, model, key):
+            return SimpleNamespace(id=key, is_admin=False)
+        async def scalar(self, statement):
+            raise AssertionError("Profile must not be queried for unauthorized actor")
+
+    with pytest.raises(PermissionError, match="فقط برای مدیر"):
+        asyncio.run(update_student_profile(
+            FakeSession(), 3, full_name="Test Student", mobile="09123456789",
+            actor_user_id=22,
+        ))
