@@ -1507,10 +1507,12 @@ async def staff_task_start(message: Message) -> None:
     try:
         digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
         async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+            if user is None:
+                raise LookupError("ابتدا /start را اجرا کنید.")
             task = await update_staff_task_status(
                 session, task_id=int(parts[1].translate(digits)),
-                actor_user_id=(await _current_user_id(message.from_user.id)),
-                status="in_progress",
+                actor_user_id=user.id, status="in_progress",
             )
     except (ValueError, LookupError, PermissionError) as exc:
         await message.answer(f"وضعیت وظیفه تغییر نکرد: {exc}")
@@ -1528,10 +1530,12 @@ async def staff_task_done(message: Message) -> None:
     try:
         digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
         async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+            if user is None:
+                raise LookupError("ابتدا /start را اجرا کنید.")
             task = await update_staff_task_status(
                 session, task_id=int(head[1].translate(digits)),
-                actor_user_id=(await _current_user_id(message.from_user.id)),
-                status="completed", completion_note=chunks[1],
+                actor_user_id=user.id, status="completed", completion_note=chunks[1],
             )
     except (ValueError, LookupError, PermissionError) as exc:
         await message.answer(f"تکمیل وظیفه انجام نشد: {exc}")
