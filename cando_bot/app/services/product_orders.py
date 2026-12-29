@@ -124,6 +124,9 @@ async def review_manual_payment(
 ) -> tuple[Payment, int]:
     if decision not in {PaymentStatus.VERIFIED.value, PaymentStatus.REJECTED.value}:
         raise ValueError("Unsupported payment decision")
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("بررسی پرداخت فقط برای مدیر مجاز است.")
     payment = await session.scalar(select(Payment).where(
         Payment.id == payment_id,
     ).with_for_update())

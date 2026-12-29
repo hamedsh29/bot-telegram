@@ -1353,7 +1353,7 @@ async def admin_absence_contacted(message: Message) -> None:
         digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
         async with SessionFactory() as session:
             case = await mark_absence_contacted(session, int(parts[1].translate(digits)), admin.id, parts[2])
-    except (ValueError, LookupError) as exc:
+    except (ValueError, LookupError, PermissionError) as exc:
         await message.answer(f"ثبت پیگیری انجام نشد: {exc}")
         return
     await message.answer(f"پیگیری غیبت #{case.id} ثبت شد.")
