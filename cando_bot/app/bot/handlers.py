@@ -129,6 +129,66 @@ async def _admin_user(telegram_id: int):
             await session.commit()
         return user if user.is_admin else None
 
+async def _support_user(telegram_id: int):
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None:
+            return None
+        if telegram_id in settings.admin_ids and not user.is_admin:
+            user.is_admin = True
+            await session.commit()
+        return user if (user.is_admin or user.is_support) else None
+
+
+@router.message(Command("support_grant"))
+async def grant_support_access(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("این عملیات فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("قالب: /support_grant شناسه_تلگرام")
+        return
+    target_id = int(parts[1])
+    async with SessionFactory() as session:
+        target = await session.scalar(select(User).where(User.telegram_id == target_id))
+        if target is None:
+            await message.answer("کاربر ابتدا باید یک‌بار /start را اجرا کند.")
+            return
+        target.is_support = True
+        from app.db.models import AuditLog
+        session.add(AuditLog(actor_user_id=admin.id, action="support_access_granted",
+            entity_type="user", entity_id=str(target.id),
+            details_json={"telegram_id": target_id}))
+        await session.commit()
+    await message.answer(f"دسترسی پشتیبانی برای کاربر {target_id} فعال شد.")
+
+
+@router.message(Command("support_revoke"))
+async def revoke_support_access(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("این عملیات فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("قالب: /support_revoke شناسه_تلگرام")
+        return
+    target_id = int(parts[1])
+    async with SessionFactory() as session:
+        target = await session.scalar(select(User).where(User.telegram_id == target_id))
+        if target is None:
+            await message.answer("کاربر پیدا نشد.")
+            return
+        target.is_support = False
+        from app.db.models import AuditLog
+        session.add(AuditLog(actor_user_id=admin.id, action="support_access_revoked",
+            entity_type="user", entity_id=str(target.id),
+            details_json={"telegram_id": target_id}))
+        await session.commit()
+    await message.answer(f"دسترسی پشتیبانی کاربر {target_id} لغو شد.")
+
 
 async def _send_pending_enrollments(target, page: int = 1) -> None:
     async with SessionFactory() as session:
@@ -1176,7 +1236,7 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
 
 @router.message(Command("support"))
 async def support_panel(message: Message) -> None:
-    if await _admin_user(message.from_user.id) is None:
+    if await _support_user(message.from_user.id) is None:
         await message.answer("دسترسی پنل پشتیبانی برای این حساب فعال نیست.")
         return
     await message.answer("📞 پنل پشتیبانی کندو", reply_markup=support_dashboard_keyboard())
@@ -1184,7 +1244,7 @@ async def support_panel(message: Message) -> None:
 
 @router.callback_query(F.data.startswith("support_dashboard:"))
 async def support_dashboard_action(callback: CallbackQuery) -> None:
-    if await _admin_user(callback.from_user.id) is None:
+    if await _support_user(callback.from_user.id) is None:
         await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
         return
     action = callback.data.split(":", 1)[1]
@@ -1281,7 +1341,7 @@ async def admin_absence_followups(message: Message) -> None:
 
 @router.message(Command("absence_contacted"))
 async def admin_absence_contacted(message: Message) -> None:
-    admin = await _admin_user(message.from_user.id)
+    admin = await _support_user(message.from_user.id)
     if admin is None:
         await message.answer("دسترسی به ثبت پیگیری غیبت مجاز نیست.")
         return

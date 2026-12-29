@@ -51,6 +51,7 @@ class User(Base):
     status: Mapped[str] = mapped_column(String(20), default=UserStatus.ACTIVE.value)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_teacher: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_support: Mapped[bool] = mapped_column(Boolean, default=False)
     channel_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     student: Mapped[StudentProfile | None] = relationship(back_populates="user", uselist=False)

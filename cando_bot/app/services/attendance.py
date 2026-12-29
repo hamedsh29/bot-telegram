@@ -192,6 +192,9 @@ async def mark_absence_contacted(session, followup_id: int, actor_user_id: int, 
         raise ValueError("شناسه پیگیری نامعتبر است.")
     if not note.strip():
         raise ValueError("شرح تماس یا نتیجه پیگیری الزامی است.")
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not (actor.is_admin or actor.is_support):
+        raise PermissionError("ثبت نتیجه پیگیری فقط برای مدیر یا پشتیبان مجاز است.")
     case = await session.get(AbsenceFollowUp, followup_id)
     if case is None:
         raise LookupError("پرونده پیگیری پیدا نشد.")
