@@ -191,7 +191,7 @@ async def revoke_support_access(message: Message) -> None:
     await message.answer(f"دسترسی پشتیبانی کاربر {target_id} لغو شد.")
 
 
-async def _send_pending_enrollments(target, page: int = 1) -> None:
+async def _send_pending_enrollments(target, page: int = 1, *, support_readonly: bool = False) -> None:
     async with SessionFactory() as session:
         rows, total = await get_pending_enrollments(session, page=page, page_size=10)
     if not rows:
@@ -206,10 +206,21 @@ async def _send_pending_enrollments(target, page: int = 1) -> None:
             f"دوره: {course_title}\n"
             f"شهریه: {_format_irr(price_irr) if price_irr else 'نیازمند استعلام'}"
         )
-    await target.answer(
-        "\n\n".join(lines),
-        reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
-    )
+    if support_readonly:
+        pages = max(1, (total + 9) // 10)
+        navigation = []
+        if page > 1:
+            navigation.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"support_enrollments_page:{page - 1}"))
+        if page < pages:
+            navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"support_enrollments_page:{page + 1}"))
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[navigation]) if navigation else None
+        lines.append("نمایش پشتیبانی فقط‌خواندنی است؛ تأیید یا رد ثبت‌نام فقط در اختیار مدیر است.")
+        await target.answer("\n\n".join(lines), reply_markup=keyboard)
+    else:
+        await target.answer(
+            "\n\n".join(lines),
+            reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
+        )
 
 
 @router.message(Command("admin"))
@@ -1390,10 +1401,27 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
                     lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
                 await callback.message.answer("\n\n".join(lines))
         elif action == "enrollments":
-            await _send_pending_enrollments(callback.message)
+            await _send_pending_enrollments(callback.message, support_readonly=True)
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("support_enrollments_page:"))
+async def support_enrollments_page(callback: CallbackQuery) -> None:
+    if await _support_user(callback.from_user.id) is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.split(":", 1)[1])
+        if page < 1:
+            raise ValueError
+    except ValueError:
+        await callback.answer("شماره صفحه نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await _send_pending_enrollments(callback.message, page=page, support_readonly=True)
     await callback.answer()
 
 
