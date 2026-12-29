@@ -16,7 +16,8 @@ def test_teacher_report_schema_and_unique_constraint():
     try:
         Base.metadata.create_all(engine)
         assert "teacher_weekly_reports" in Base.metadata.tables
-        assert "is_teacher" in User.__table__.columns\n        assert "teacher_course_assignments" in Base.metadata.tables
+        assert "is_teacher" in User.__table__.columns
+        assert "teacher_course_assignments" in Base.metadata.tables
         constraints = inspect(engine).get_unique_constraints("teacher_weekly_reports")
         assert any(c["column_names"] == ["teacher_user_id", "course_offering_id", "week_start"] for c in constraints)
     finally:
