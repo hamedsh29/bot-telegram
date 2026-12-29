@@ -2,7 +2,7 @@
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import AuditLog, CourseOffering, Enrollment, Invoice, Payment, ProductOrder, StudentProfile
+from app.db.models import AuditLog, CourseOffering, Enrollment, Invoice, Payment, ProductOrder, StudentProfile, User
 
 
 async def get_student_record(session: AsyncSession, student_id: int) -> dict:
@@ -63,6 +63,9 @@ async def update_student_profile(
     actor_user_id: int | None = None,
 ) -> StudentProfile:
     """Update editable learner fields and audit changed field names without storing PII."""
+    actor = await session.get(User, actor_user_id) if actor_user_id is not None else None
+    if actor is None or not actor.is_admin:
+        raise PermissionError("ویرایش پرونده زبان‌آموز فقط برای مدیر مجاز است.")
     profile = await session.scalar(
         select(StudentProfile).where(StudentProfile.id == student_id).with_for_update()
     )
