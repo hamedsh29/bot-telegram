@@ -56,9 +56,9 @@ def test_synthetic_student_workbook_preserves_all_source_columns(tmp_path: Path)
 def test_preview_flags_duplicate_ids_and_mobiles_without_exposing_values():
     courses = [{"source_row_number": 1, "price_irr": 0, "title": "عنوان"}]
     students = [
-        {"source_row_number": 4, "national_code": "secret-id", "student_mobile": "secret-phone", "father_mobile": "father-phone-1", "full_name": "A"},
-        {"source_row_number": 9, "national_code": "secret-id", "student_mobile": "secret-phone", "father_mobile": "father-phone-2", "full_name": "B"},
-        {"source_row_number": 10, "national_code": None, "student_mobile": None, "father_mobile": None, "full_name": None},
+        {"source_row_number": 4, "national_code": "secret-id", "student_mobile": "secret-phone", "father_mobile": "father-phone-1", "birth_date": "1380/01/01", "full_name": "A"},
+        {"source_row_number": 9, "national_code": "secret-id", "student_mobile": "secret-phone", "father_mobile": "father-phone-2", "birth_date": "1381/02/02", "full_name": "B"},
+        {"source_row_number": 10, "national_code": None, "student_mobile": None, "father_mobile": None, "birth_date": None, "full_name": None},
     ]
     report = summarize_import(courses, students)
     rendered = str(report)
