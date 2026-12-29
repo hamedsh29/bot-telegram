@@ -127,3 +127,32 @@ def test_task_status_requires_assignee_role_and_completion_note():
         assert task.completed_at is not None
         assert session.commits == 1
     asyncio.run(run())
+
+
+
+def test_support_and_social_media_have_separate_entry_points_and_task_filters():
+    from pathlib import Path
+    handlers = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    keyboards = Path("app/bot/keyboards.py").read_text(encoding="utf-8")
+    assert '@router.message(Command("support"))' in handlers
+    assert '@router.message(Command("social_media"))' in handlers
+    assert 'callback_data="support_dashboard:tasks"' in keyboards
+    assert 'callback_data="social_media_dashboard:tasks"' in keyboards
+    assert '_send_staff_tasks(callback.message, (await _current_user_id(callback.from_user.id)), "support")' in handlers
+    assert '_send_staff_tasks(callback.message, user.id, "social_media")' in handlers
+    assert '@router.message(Command("social_media_access"))' in handlers
+    assert '@router.message(Command("staff_task"))' in handlers
+
+
+def test_support_only_user_cannot_be_assigned_social_media_task():
+    async def run():
+        admin = User(id=1, telegram_id=101, is_admin=True)
+        support_only = User(id=2, telegram_id=909, is_support=True, is_social_media=False)
+        session = FakeSession(users={1: admin, 2: support_only})
+        with pytest.raises(PermissionError):
+            await create_staff_task(
+                session, category="social_media", assigned_telegram_id=909,
+                title="برنامه محتوا", description="تهیه محتوای هفته",
+                actor_user_id=1,
+            )
+    asyncio.run(run())
