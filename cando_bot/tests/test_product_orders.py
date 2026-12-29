@@ -20,6 +20,8 @@ def test_manual_payment_requires_owner_and_caps_amount_to_remaining():
 
 def test_payment_review_is_admin_audited_and_notifies_order_owner():
     source = inspect.getsource(product_orders.review_manual_payment)
+    assert "actor = await session.get(User, actor_user_id)" in source
+    assert "actor is None or not actor.is_admin" in source
     assert 'PaymentStatus.VERIFIED.value' in source
     assert 'PaymentStatus.REJECTED.value' in source
     assert 'AuditLog(' in source
@@ -105,3 +107,10 @@ def test_payment_integrity_migration_follows_fsm_scope():
     assert 'down_revision = "0006_fsm_scope"' in migration
     assert "ck_payment_amount_positive" in migration
     assert "ck_payment_status_valid" in migration
+
+
+def test_absence_followup_service_checks_admin_or_support_role():
+    from pathlib import Path
+    source = Path("app/services/attendance.py").read_text(encoding="utf-8")
+    assert "actor = await session.get(User, actor_user_id)" in source
+    assert "actor.is_admin or actor.is_support" in source
