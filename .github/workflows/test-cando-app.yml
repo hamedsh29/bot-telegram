@@ -1,8 +1,9 @@
-name: CANDO import safety tests
+name: CANDO application tests
 
 on:
   push:
     branches:
+      - cando-admin-dashboard-actions
       - cando-import-hardening
   pull_request:
     branches:
