@@ -10,6 +10,9 @@ from app.services.notification_outbox import stage_notification
 
 
 async def set_teacher_access(session: AsyncSession, telegram_id: int, enabled: bool, actor_user_id: int) -> User:
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("فقط مدیر می‌تواند دسترسی مدرس را تغییر دهد.")
     user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
         raise LookupError("ابتدا کاربر باید یک‌بار بات را با /start فعال کند.")
@@ -37,6 +40,9 @@ async def list_teacher_courses(session: AsyncSession, teacher_user_id: int):
 async def assign_teacher_course(
     session: AsyncSession, *, teacher_telegram_id: int, course_id: int, actor_user_id: int
 ) -> TeacherCourseAssignment:
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("فقط مدیر می‌تواند دوره را به مدرس اختصاص دهد.")
     teacher = await session.scalar(select(User).where(User.telegram_id == teacher_telegram_id))
     if teacher is None or not teacher.is_teacher:
         raise LookupError("حساب مدرس فعال با این شناسه تلگرام پیدا نشد.")
@@ -68,6 +74,9 @@ async def assign_teacher_course(
 async def unassign_teacher_course(
     session: AsyncSession, *, teacher_telegram_id: int, course_id: int, actor_user_id: int
 ) -> bool:
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("فقط مدیر می‌تواند تخصیص دوره را لغو کند.")
     teacher = await session.scalar(select(User).where(User.telegram_id == teacher_telegram_id))
     if teacher is None:
         raise LookupError("حساب مدرس پیدا نشد.")
