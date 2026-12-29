@@ -117,3 +117,17 @@ def admin_dashboard_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="📅 گزارش حضور و غیاب", callback_data="admin_dashboard:attendance"),
         ],
     ])
+
+
+def teacher_dashboard_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📝 ثبت گزارش هفتگی", callback_data="teacher_dashboard:report")],
+        [InlineKeyboardButton(text="📚 دوره‌ها و راهنمای گزارش", callback_data="teacher_dashboard:courses")],
+    ])
+
+
+def support_dashboard_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📞 غیبت‌های نیازمند پیگیری", callback_data="support_dashboard:absence")],
+        [InlineKeyboardButton(text="📋 درخواست‌های ثبت‌نام", callback_data="support_dashboard:enrollments")],
+    ])
