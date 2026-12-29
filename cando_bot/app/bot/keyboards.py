@@ -92,3 +92,28 @@ def admin_students_pagination_keyboard(page: int, total: int, page_size: int = 1
     if page < pages:
         buttons.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"admin_students_page:{page + 1}"))
     return InlineKeyboardMarkup(inline_keyboard=[buttons]) if buttons else None
+
+
+def admin_dashboard_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="👥 جست‌وجوی هنرجو", callback_data="admin_dashboard:students"),
+            InlineKeyboardButton(text="📝 درخواست‌های ثبت‌نام", callback_data="admin_dashboard:enrollments"),
+        ],
+        [
+            InlineKeyboardButton(text="📊 گزارش مدیریتی", callback_data="admin_dashboard:management"),
+            InlineKeyboardButton(text="💰 گزارش مالی", callback_data="admin_dashboard:finance"),
+        ],
+        [
+            InlineKeyboardButton(text="📉 بدهکاران", callback_data="admin_dashboard:debtors"),
+            InlineKeyboardButton(text="🎯 تعیین سطح", callback_data="admin_dashboard:placement"),
+        ],
+        [
+            InlineKeyboardButton(text="🧑‍🏫 گزارش مدرسان", callback_data="admin_dashboard:teachers"),
+            InlineKeyboardButton(text="📞 پیگیری غیبت‌ها", callback_data="admin_dashboard:absence"),
+        ],
+        [
+            InlineKeyboardButton(text="🛍 پرداخت محصولات", callback_data="admin_dashboard:product_payments"),
+            InlineKeyboardButton(text="📅 گزارش حضور و غیاب", callback_data="admin_dashboard:attendance"),
+        ],
+    ])
