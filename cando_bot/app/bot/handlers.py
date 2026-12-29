@@ -7,7 +7,7 @@ import logging
 from sqlalchemy import select
 
 from app.bot.keyboards import (
-    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, teacher_dashboard_keyboard, support_dashboard_keyboard, channel_keyboard,
+    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, teacher_dashboard_keyboard, support_dashboard_keyboard, social_media_dashboard_keyboard, channel_keyboard,
     course_pagination_keyboard, main_menu, registration_courses_keyboard,
 )
 from app.config import settings
@@ -30,6 +30,10 @@ from app.services.product_orders import (
     list_pending_product_payments,
 )
 from app.db.session import SessionFactory
+from app.services.staff_tasks import (
+    create_staff_task, list_staff_tasks, set_social_media_access,
+    update_staff_task_status,
+)
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -1402,6 +1406,8 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
                 await callback.message.answer("\n\n".join(lines))
         elif action == "enrollments":
             await _send_pending_enrollments(callback.message, support_readonly=True)
+        elif action == "tasks":
+            await _send_staff_tasks(callback.message, (await _current_user_id(callback.from_user.id)), "support")
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
@@ -1422,6 +1428,148 @@ async def support_enrollments_page(callback: CallbackQuery) -> None:
         return
     if callback.message:
         await _send_pending_enrollments(callback.message, page=page, support_readonly=True)
+    await callback.answer()
+
+
+async def _send_staff_tasks(target, user_id: int, category: str) -> None:
+    async with SessionFactory() as session:
+        tasks = await list_staff_tasks(session, user_id=user_id, category=category)
+    label = "وظایف پشتیبانی" if category == "support" else "وظایف شبکه‌های اجتماعی"
+    if not tasks:
+        await target.answer(f"در حال حاضر وظیفه فعالی در بخش {label} برای شما ثبت نشده است.")
+        return
+    lines = [f"🗂 {label}"]
+    for task in tasks:
+        due = task.due_at.strftime("%Y-%m-%d") if task.due_at else "بدون سررسید"
+        lines.append(
+            f"#{task.id} | {task.title}\n{task.description}\n"
+            f"وضعیت: {task.status} | سررسید: {due}\n"
+            f"شروع: /task_start {task.id} | تکمیل: /task_done {task.id} | نتیجه"
+        )
+    await target.answer("\n\n".join(lines))
+
+
+@router.message(Command("social_media_access"))
+async def admin_social_media_access(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("این عملیات فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3 or parts[2] not in {"on", "off"}:
+        await message.answer("قالب: /social_media_access <شناسه تلگرام> <on|off>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            user = await set_social_media_access(
+                session, telegram_id=int(parts[1].translate(digits)),
+                enabled=parts[2] == "on", actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"تغییر دسترسی انجام نشد: {exc}")
+        return
+    await message.answer(f"دسترسی وظایف شبکه‌های اجتماعی برای کاربر {user.telegram_id}: {'فعال' if user.is_social_media else 'غیرفعال'}")
+
+
+@router.message(Command("staff_task"))
+async def admin_create_staff_task(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("ایجاد وظیفه فقط برای مدیر مجاز است.")
+        return
+    chunks = (message.text or "").split("|", maxsplit=2)
+    head = chunks[0].split()
+    if len(head) != 3 or len(chunks) != 3:
+        await message.answer(
+            "قالب: /staff_task <support|social_media> <شناسه تلگرام مسئول> | <عنوان> | <شرح وظیفه>"
+        )
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            task = await create_staff_task(
+                session, category=head[1], assigned_telegram_id=int(head[2].translate(digits)),
+                title=chunks[1], description=chunks[2], actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"وظیفه ایجاد نشد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} در بخش {'پشتیبانی' if task.category == 'support' else 'شبکه‌های اجتماعی'} ثبت و به مسئول مربوطه اعلان شد.")
+
+
+@router.message(Command("task_start"))
+async def staff_task_start(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        await message.answer("قالب: /task_start <شناسه وظیفه>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            task = await update_staff_task_status(
+                session, task_id=int(parts[1].translate(digits)),
+                actor_user_id=(await _current_user_id(message.from_user.id)),
+                status="in_progress",
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"وضعیت وظیفه تغییر نکرد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} به وضعیت «در حال انجام» تغییر کرد.")
+
+
+@router.message(Command("task_done"))
+async def staff_task_done(message: Message) -> None:
+    chunks = (message.text or "").split("|", maxsplit=1)
+    head = chunks[0].split()
+    if len(head) != 2 or len(chunks) != 2:
+        await message.answer("قالب: /task_done <شناسه وظیفه> | <نتیجه یا توضیح انجام کار>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            task = await update_staff_task_status(
+                session, task_id=int(head[1].translate(digits)),
+                actor_user_id=(await _current_user_id(message.from_user.id)),
+                status="completed", completion_note=chunks[1],
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"تکمیل وظیفه انجام نشد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} تکمیل شد و نتیجه ثبت شد.")
+
+
+async def _current_user_id(telegram_id: int) -> int:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None:
+            raise LookupError("ابتدا /start را اجرا کنید.")
+        return user.id
+
+
+@router.message(Command("social_media"))
+async def social_media_panel(message: Message) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+    if user is None or not (user.is_admin or user.is_social_media):
+        await message.answer("دسترسی پنل شبکه‌های اجتماعی برای این حساب فعال نیست.")
+        return
+    await message.answer("📣 پنل مستقل شبکه‌های اجتماعی کندو", reply_markup=social_media_dashboard_keyboard())
+
+
+@router.callback_query(F.data.startswith("social_media_dashboard:"))
+async def social_media_dashboard_action(callback: CallbackQuery) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+    if user is None or not (user.is_admin or user.is_social_media):
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    action = callback.data.split(":", 1)[1]
+    if action == "tasks" and callback.message:
+        await _send_staff_tasks(callback.message, user.id, "social_media")
+    elif action != "tasks":
+        await callback.answer("گزینه ناشناخته است.", show_alert=True)
+        return
     await callback.answer()
 
 
