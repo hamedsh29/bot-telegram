@@ -281,6 +281,19 @@ class ImportedStudent(Base):
     __table_args__ = (UniqueConstraint("source_file", "source_sheet", "source_row_number", name="uq_imported_student_source_row"),)
 
 
+class TeacherCourseAssignment(Base):
+    """Explicit course access for teachers; prevents reports on unassigned courses."""
+    __tablename__ = "teacher_course_assignments"
+    __table_args__ = (
+        UniqueConstraint("teacher_user_id", "course_offering_id", name="uq_teacher_course_assignment"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    teacher_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_offering_id: Mapped[int] = mapped_column(ForeignKey("course_offerings.id", ondelete="CASCADE"), index=True)
+    assigned_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class TeacherWeeklyReport(Base):
     __tablename__ = "teacher_weekly_reports"
     __table_args__ = (
