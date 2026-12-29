@@ -167,7 +167,7 @@ def course_model_values(item: dict[str, Any], department_id: int) -> dict[str, A
 
 
 async def import_courses(
-    session: AsyncSession, path: str | Path, filename: str | None = None
+    session: AsyncSession, path: str | Path, filename: str | None = None, *, commit: bool = True
 ) -> dict[str, int]:
     source_name = filename or Path(path).name
     rows = read_course_rows(path)
@@ -199,12 +199,13 @@ async def import_courses(
                 await session.flush()
             succeeded += 1
         except Exception as exc:
-            errors.append({"row": item["source_row_number"], "error": str(exc)[:300]})
+            errors.append({"row": item["source_row_number"], "error_type": type(exc).__name__})
     batch.rows_success = succeeded
     batch.rows_failed = len(errors)
     batch.status = "completed" if not errors else "completed_with_errors"
     batch.errors_json = errors
-    await session.commit()
+    if commit:
+        await session.commit()
     return {"total": len(rows), "success": succeeded, "failed": len(errors)}
 
 

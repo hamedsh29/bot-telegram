@@ -20,8 +20,9 @@ async def apply_import(courses: Path, students: Path) -> None:
 
     try:
         async with SessionFactory() as session:
-            course_result = await import_courses(session, courses)
-            student_result = await import_students(session, students)
+            course_result = await import_courses(session, courses, commit=False)
+            student_result = await import_students(session, students, commit=False)
+            await session.commit()
         print(json.dumps({
             "mode": "apply",
             "course_import": course_result,
