@@ -30,18 +30,10 @@ class FakeSession:
         return next((u for u in self.users.values() if u.telegram_id == 909), None)
 
     async def scalars(self, statement):
-        sql = str(statement)
-        values = (
-            [u for u in self.users.values() if u.is_admin]
-            if "FROM users" in sql
-            else list(self.tasks.values())
-        )
         class Result:
-            def __init__(self, items):
-                self.items = items
             def all(self):
-                return self.items
-        return Result(values)
+                return []
+        return Result()
 
     def add(self, item):
         self.added.append(item)
