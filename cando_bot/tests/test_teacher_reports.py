@@ -6,8 +6,8 @@ from sqlalchemy import create_engine
 from sqlalchemy import inspect
 
 from app.db.base import Base
-from app.db.models import CourseOffering, TeacherWeeklyReport, User
-from app.services.teacher_reports import set_teacher_access, submit_weekly_report
+from app.db.models import CourseOffering, TeacherCourseAssignment, TeacherWeeklyReport, User
+from app.services.teacher_reports import (set_teacher_access, submit_weekly_report,\n    assign_teacher_course, unassign_teacher_course, list_teacher_courses)
 
 
 def test_teacher_report_schema_and_unique_constraint():
@@ -15,7 +15,7 @@ def test_teacher_report_schema_and_unique_constraint():
     try:
         Base.metadata.create_all(engine)
         assert "teacher_weekly_reports" in Base.metadata.tables
-        assert "is_teacher" in User.__table__.columns
+        assert "is_teacher" in User.__table__.columns\n        assert "teacher_course_assignments" in Base.metadata.tables
         constraints = inspect(engine).get_unique_constraints("teacher_weekly_reports")
         assert any(c["column_names"] == ["teacher_user_id", "course_offering_id", "week_start"] for c in constraints)
     finally:
@@ -108,4 +108,53 @@ def test_teacher_report_rejects_empty_topics_and_negative_counts():
             await submit_weekly_report(session, teacher_user_id=3, course_id=5,
                 week_start=date(2026, 12, 21), sessions_held=1, present_count=1,
                 absent_count=0, topics=" ")
+    asyncio.run(run())
+
+
+def test_teacher_weekly_report_requires_explicit_course_assignment():
+    async def run():
+        teacher = User(id=3, telegram_id=303, is_teacher=True)
+        course = CourseOffering(id=5, title="Starter", sessions=12, price_irr=0)
+        session = FakeSession(users={3: teacher}, courses={5: course})
+        session.scalar = lambda statement: _async_scalar_none(statement)
+        with pytest.raises(PermissionError, match="اختصاص داده نشده"):
+            await submit_weekly_report(
+                session, teacher_user_id=3, course_id=5,
+                week_start=date(2026, 12, 21), sessions_held=1,
+                present_count=1, absent_count=0, topics="Lesson",
+            )
+    asyncio.run(run())
+
+
+async def _async_scalar_none(statement):
+    return None
+
+
+def test_teacher_assignment_service_records_audited_assignment():
+    async def run():
+        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0)
+        session = FakeSession(users={7: teacher}, courses={8: course})
+        # The first scalar resolves the teacher; the second checks for an existing assignment.
+        values = iter([teacher, None])
+        async def scalar(statement):
+            return next(values)
+        session.scalar = scalar
+        assignment = await assign_teacher_course(
+            session, teacher_telegram_id=707, course_id=8, actor_user_id=1
+        )
+        assert isinstance(assignment, TeacherCourseAssignment)
+        assert assignment.teacher_user_id == 7
+        assert assignment.course_offering_id == 8
+        assert session.commits == 1
+        assert any(getattr(item, "action", None) == "teacher_course_assigned" for item in session.added)
+    asyncio.run(run())
+
+
+def test_teacher_assignment_rejects_non_teacher_and_inactive_course():
+    async def run():
+        user = User(id=7, telegram_id=707, is_teacher=False)
+        session = FakeSession(users={7: user})
+        with pytest.raises(LookupError):
+            await assign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=1)
     asyncio.run(run())
