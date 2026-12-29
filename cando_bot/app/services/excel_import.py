@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
+import re
 from typing import Any
 
 from openpyxl import load_workbook
@@ -149,6 +150,18 @@ def summarize_import(course_rows: list[dict[str, Any]], student_rows: list[dict[
             "missing_student_mobile_rows": [row["source_row_number"] for row in student_rows if not row.get("student_mobile")],
             "missing_father_mobile_rows": [row["source_row_number"] for row in student_rows if not row.get("father_mobile")],
             "missing_birth_date_rows": [row["source_row_number"] for row in student_rows if not row.get("birth_date")],
+            "invalid_national_code_format_rows": [
+                row["source_row_number"] for row in student_rows
+                if row.get("national_code") and not re.fullmatch(r"\d{10}", row["national_code"])
+            ],
+            "invalid_student_mobile_format_rows": [
+                row["source_row_number"] for row in student_rows
+                if row.get("student_mobile") and not re.fullmatch(r"09\d{9}", row["student_mobile"])
+            ],
+            "invalid_father_mobile_format_rows": [
+                row["source_row_number"] for row in student_rows
+                if row.get("father_mobile") and not re.fullmatch(r"09\d{9}", row["father_mobile"])
+            ],
             "duplicate_national_code_rows": duplicate_code_rows,
             "duplicate_student_mobile_rows": duplicate_mobile_rows,
         },
