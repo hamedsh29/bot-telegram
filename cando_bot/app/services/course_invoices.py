@@ -57,8 +57,8 @@ async def issue_course_invoice(
             session, dedupe_key=f"course-invoice:{invoice.id}:issued",
             recipient_telegram_id=int(telegram_id),
             message_text=(
-                f"فاکتور شهریه دوره شما صادر شد.\\nشماره فاکتور: {invoice.invoice_number}\\n"
-                f"مبلغ: {int(invoice.amount_irr):,} ریال\\nبرای ثبت پرداخت: /pay_invoice {invoice.invoice_number} {int(invoice.amount_irr)}"
+                f"فاکتور شهریه دوره شما صادر شد.\nشماره فاکتور: {invoice.invoice_number}\n"
+                f"مبلغ: {int(invoice.amount_irr):,} ریال\nبرای ثبت پرداخت: /pay_invoice {invoice.invoice_number} {int(invoice.amount_irr)}"
             ),
         )
     await session.commit()
