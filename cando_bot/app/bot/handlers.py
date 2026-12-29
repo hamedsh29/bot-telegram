@@ -157,7 +157,7 @@ async def admin_panel(message: Message) -> None:
         await message.answer("دسترسی به پنل مدیریت برای این حساب مجاز نیست.")
         return
     await message.answer(
-        "🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:",
+        "🛠 داشبورد مدیریت کندو\n\nاز بخش موردنظر انتخاب کنید:",
         reply_markup=admin_dashboard_keyboard(),
     )
 
@@ -182,29 +182,29 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
         async with SessionFactory() as session:
             summary = await get_management_summary(session)
         await message.answer(
-            "📊 خلاصه مدیریتی کندو\\n"
-            f"ثبت‌نام‌های در انتظار: {summary['pending_enrollments']}\\n"
-            f"درخواست‌های تعیین سطح باز: {summary['open_placement_tests']}\\n"
-            f"فاکتورهای دارای مانده: {summary['unpaid_invoice_count']}\\n"
-            f"مجموع مانده قطعی: {_format_irr(summary['outstanding_irr'])}\\n"
-            f"پرداخت‌های در انتظار بررسی: {summary['pending_payment_count']}\\n"
+            "📊 خلاصه مدیریتی کندو\n"
+            f"ثبت‌نام‌های در انتظار: {summary['pending_enrollments']}\n"
+            f"درخواست‌های تعیین سطح باز: {summary['open_placement_tests']}\n"
+            f"فاکتورهای دارای مانده: {summary['unpaid_invoice_count']}\n"
+            f"مجموع مانده قطعی: {_format_irr(summary['outstanding_irr'])}\n"
+            f"پرداخت‌های در انتظار بررسی: {summary['pending_payment_count']}\n"
             f"مبلغ پرداخت‌های در انتظار بررسی: {_format_irr(summary['pending_payment_irr'])}"
         )
     elif action == "finance":
         async with SessionFactory() as session:
             report = await get_finance_report(session)
         await message.answer(
-            "💰 گزارش مالی کندو\\n"
-            f"فاکتورهای دوره: {report['course_invoice_count']} | {_format_irr(report['course_invoice_total_irr'])}\\n"
-            f"فاکتورهای محصولات: {report['product_invoice_count']} | {_format_irr(report['product_invoice_total_irr'])}\\n"
-            f"پرداخت تأییدشده: {report['verified_payment_count']} | {_format_irr(report['verified_payment_irr'])}\\n"
-            f"در انتظار بررسی: {report['pending_payment_count']} | {_format_irr(report['pending_payment_irr'])}\\n"
+            "💰 گزارش مالی کندو\n"
+            f"فاکتورهای دوره: {report['course_invoice_count']} | {_format_irr(report['course_invoice_total_irr'])}\n"
+            f"فاکتورهای محصولات: {report['product_invoice_count']} | {_format_irr(report['product_invoice_total_irr'])}\n"
+            f"پرداخت تأییدشده: {report['verified_payment_count']} | {_format_irr(report['verified_payment_irr'])}\n"
+            f"در انتظار بررسی: {report['pending_payment_count']} | {_format_irr(report['pending_payment_irr'])}\n"
             f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {_format_irr(report['refunded_payment_irr'])}"
         )
     elif action == "debtors":
-        await message.answer("گزارش بدهکاران: /debtors\\nگزارش تفکیکی مالی: /finance_report")
+        await message.answer("گزارش بدهکاران: /debtors\nگزارش تفکیکی مالی: /finance_report")
     elif action == "placement":
-        await message.answer("مدیریت درخواست‌های تعیین سطح: /placement\\nثبت نتیجه تعیین سطح: /placement_decide")
+        await message.answer("مدیریت درخواست‌های تعیین سطح: /placement\nثبت نتیجه تعیین سطح: /placement_decide")
     elif action == "teachers":
         await message.answer("گزارش‌های هفتگی مدرسان: /teacher_reports")
     elif action == "absence":
@@ -212,7 +212,7 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
     elif action == "product_payments":
         await message.answer("پرداخت‌های محصولات مستقل: /pack_payments")
     elif action == "attendance":
-        await message.answer("گزارش حضور و غیاب: /attendance_report\\nثبت حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+        await message.answer("گزارش حضور و غیاب: /attendance_report\nثبت حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
     else:
         await callback.answer("گزینه ناشناخته است.", show_alert=True)
         return
@@ -1163,7 +1163,7 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
     if callback.message:
         if action == "report":
             await callback.message.answer(
-                "برای ثبت گزارش هفتگی از این قالب استفاده کنید:\\n"
+                "برای ثبت گزارش هفتگی از این قالب استفاده کنید:\n"
                 "/teacher_report <شناسه دوره> <تاریخ شروع هفته YYYY-MM-DD> <جلسات> <حاضر> <غایب> | <مباحث> | <چالش‌ها>"
             )
         elif action == "courses":
@@ -1197,8 +1197,8 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
             else:
                 lines = ["غیبت‌های در انتظار پیگیری:"]
                 for case, session_no, enrollment_id, full_name, mobile, course_title, telegram_id in rows:
-                    lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
-                await callback.message.answer("\\n\\n".join(lines))
+                    lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
+                await callback.message.answer("\n\n".join(lines))
         elif action == "enrollments":
             await _send_pending_enrollments(callback.message)
         else:
