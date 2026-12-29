@@ -34,6 +34,7 @@ def upgrade():
     op.create_index("ix_staff_tasks_category", "staff_tasks", ["category"])
     op.create_index("ix_staff_tasks_status", "staff_tasks", ["status"])
     op.create_index("ix_staff_tasks_assigned_to_user_id", "staff_tasks", ["assigned_to_user_id"])
+    op.execute("ALTER TABLE staff_tasks ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade():
