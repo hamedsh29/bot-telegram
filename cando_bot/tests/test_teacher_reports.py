@@ -72,7 +72,7 @@ def test_teacher_access_and_weekly_report_upsert():
         admin = User(id=1, telegram_id=101, is_admin=True)
         teacher = User(id=2, telegram_id=202, is_teacher=False)
         course = CourseOffering(id=4, title="Starter 1", sessions=12, price_irr=0)
-        session = FakeSession(users={2: teacher}, courses={4: course})
+        session = FakeSession(users={2: teacher, 1: admin}, courses={4: course})
         await set_teacher_access(session, 202, True, admin.id)
         assert teacher.is_teacher is True
         report = await submit_weekly_report(session, teacher_user_id=teacher.id,
@@ -136,7 +136,8 @@ def test_teacher_assignment_service_records_audited_assignment():
     async def run():
         teacher = User(id=7, telegram_id=707, is_teacher=True)
         course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0, is_active=True)
-        session = FakeSession(users={7: teacher}, courses={8: course})
+        admin = User(id=1, telegram_id=101, is_admin=True)
+        session = FakeSession(users={7: teacher, 1: admin}, courses={8: course})
         # The first scalar resolves the teacher; the second checks for an existing assignment.
         values = iter([teacher, None])
         async def scalar(statement):
@@ -171,3 +172,45 @@ def test_teacher_course_list_uses_real_line_breaks_not_literal_backslash_n():
     handler = source[start:end]
     assert 'callback.message.answer("\\\\n".join(lines))' not in handler
     assert 'callback.message.answer("\\n".join(lines))' in handler
+
+
+def test_teacher_access_mutation_rejects_non_admin():
+    async def run():
+        member = User(id=2, telegram_id=202, is_admin=False)
+        session = FakeSession(users={2: member})
+        with pytest.raises(PermissionError, match="فقط مدیر"):
+            await set_teacher_access(session, 202, True, actor_user_id=2)
+    asyncio.run(run())
+
+
+def test_teacher_course_assignment_mutations_reject_non_admin():
+    async def run():
+        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0, is_active=True)
+        session = FakeSession(users={7: teacher}, courses={8: course})
+        with pytest.raises(PermissionError, match="فقط مدیر"):
+            await assign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=7)
+        with pytest.raises(PermissionError, match="فقط مدیر"):
+            await unassign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=7)
+        assert session.commits == 0
+    asyncio.run(run())
+
+
+def test_teacher_course_unassignment_requires_admin_and_records_audit():
+    async def run():
+        admin = User(id=1, telegram_id=101, is_admin=True)
+        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        session = FakeSession(users={7: teacher, 1: admin})
+        assignment = TeacherCourseAssignment(id=11, teacher_user_id=7, course_offering_id=8)
+        session.scalar = lambda statement: _async_scalar_value(assignment)
+        removed = await unassign_teacher_course(
+            session, teacher_telegram_id=707, course_id=8, actor_user_id=1
+        )
+        assert removed is True
+        assert session.commits == 1
+        assert any(getattr(item, "action", None) == "teacher_course_unassigned" for item in session.added)
+    asyncio.run(run())
+
+
+async def _async_scalar_value(value):
+    return value
