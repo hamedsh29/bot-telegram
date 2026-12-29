@@ -31,6 +31,7 @@ class FakeSession:
         self.report = report
         self.added = []
         self.commits = 0
+        self.deleted = []
 
     async def get(self, model, key):
         if model is User:
@@ -47,6 +48,9 @@ class FakeSession:
 
     def add(self, item):
         self.added.append(item)
+
+    async def delete(self, item):
+        self.deleted.append(item)
 
     async def flush(self):
         for item in self.added:
@@ -207,6 +211,7 @@ def test_teacher_course_unassignment_requires_admin_and_records_audit():
             session, teacher_telegram_id=707, course_id=8, actor_user_id=1
         )
         assert removed is True
+        assert assignment in session.deleted
         assert session.commits == 1
         assert any(getattr(item, "action", None) == "teacher_course_unassigned" for item in session.added)
     asyncio.run(run())
