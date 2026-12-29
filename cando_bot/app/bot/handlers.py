@@ -31,7 +31,7 @@ from app.services.product_orders import (
 )
 from app.db.session import SessionFactory
 from app.services.staff_tasks import (
-    create_staff_task, list_staff_tasks, set_social_media_access,
+    create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
     update_staff_task_status,
 )
 
@@ -1496,6 +1496,33 @@ async def admin_create_staff_task(message: Message) -> None:
         await message.answer(f"وظیفه ایجاد نشد: {exc}")
         return
     await message.answer(f"وظیفه #{task.id} در بخش {'پشتیبانی' if task.category == 'support' else 'شبکه‌های اجتماعی'} ثبت و به مسئول مربوطه اعلان شد.")
+
+
+@router.message(Command("staff_tasks"))
+async def admin_staff_tasks(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("فهرست وظایف کارکنان فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or parts[1] not in {"support", "social_media"}:
+        await message.answer("قالب: /staff_tasks <support|social_media>")
+        return
+    async with SessionFactory() as session:
+        rows = await list_all_staff_tasks(
+            session, actor_user_id=admin.id, category=parts[1], limit=50
+        )
+    label = "پشتیبانی" if parts[1] == "support" else "شبکه‌های اجتماعی"
+    if not rows:
+        await message.answer(f"وظیفه‌ای در بخش {label} ثبت نشده است.")
+        return
+    lines = [f"وظایف بخش {label}:"]
+    for task, telegram_id in rows:
+        lines.append(
+            f"#{task.id} | مسئول: {telegram_id} | وضعیت: {task.status}\n"
+            f"{task.title}\n{task.description}"
+        )
+    await message.answer("\n\n".join(lines))
 
 
 @router.message(Command("task_start"))
