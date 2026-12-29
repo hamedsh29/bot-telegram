@@ -22,9 +22,9 @@ def test_synthetic_course_workbook_reads_source_row_numbers(tmp_path: Path):
     wb = Workbook()
     ws = wb.active
     ws.title = "Page1"
-    ws.append(["بله", None, "K01", 18_900_000, 12, None, "Candokids", "Kids", "انگلیسی", 1])
+    ws.append(["بله", None, "K01", 18_900_000, 12, "-", "Candokids", "Kids", "انگلیسی", 1])
     ws.append([None] * 10)
-    ws.append(["بله", None, "K02", 0, 8, None, "تعیین سطح", "General", "انگلیسی", 2])
+    ws.append(["بله", None, "K02", 0, 8, "Candokids plus", "تعیین سطح", "General", "انگلیسی", 2])
     wb.save(path)
 
     rows = read_course_rows(path)
@@ -32,6 +32,8 @@ def test_synthetic_course_workbook_reads_source_row_numbers(tmp_path: Path):
     assert [row["source_row_number"] for row in rows] == [1, 3]
     assert rows[0]["price_irr"] == 18_900_000
     assert rows[1]["price_irr"] == 0
+    assert rows[0]["prerequisite_text"] is None
+    assert rows[1]["prerequisite_text"] == "Candokids plus"
 
 
 def test_synthetic_student_workbook_preserves_all_source_columns(tmp_path: Path):
