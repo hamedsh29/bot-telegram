@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect
 from app.db.base import Base
 from app.db.models import AuditLog, StaffTask, User
 from app.services.staff_tasks import (
-    create_staff_task, list_staff_tasks, set_social_media_access,
+    create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
     update_staff_task_status,
 )
 
@@ -156,3 +156,35 @@ def test_staff_task_migration_enables_row_level_security():
     migration = Path("alembic/versions/0010_staff_task_streams.py").read_text(encoding="utf-8")
     assert 'ALTER TABLE staff_tasks ENABLE ROW LEVEL SECURITY' in migration
     assert 'down_revision = "0009_teacher_course_assignments"' in migration
+
+
+
+def test_admin_task_overview_rejects_non_admin():
+    async def run():
+        member = User(id=2, telegram_id=909, is_support=True, is_admin=False)
+        session = FakeSession(users={2: member})
+        with pytest.raises(PermissionError):
+            await list_all_staff_tasks(
+                session, actor_user_id=2, category="support"
+            )
+    asyncio.run(run())
+
+
+def test_staff_task_description_has_telegram_safe_length_limit():
+    async def run():
+        admin = User(id=1, telegram_id=101, is_admin=True)
+        session = FakeSession(users={1: admin})
+        with pytest.raises(ValueError):
+            await create_staff_task(
+                session, category="support", assigned_telegram_id=909,
+                title="شرح طولانی", description="x" * 2501, actor_user_id=1,
+            )
+    asyncio.run(run())
+
+
+def test_admin_can_inspect_both_task_categories_separately():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert '@router.message(Command("staff_tasks"))' in source
+    assert 'parts[1] not in {"support", "social_media"}' in source
+    assert "list_all_staff_tasks(" in source
