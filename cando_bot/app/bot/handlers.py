@@ -262,17 +262,92 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {_format_irr(report['refunded_payment_irr'])}"
         )
     elif action == "debtors":
-        await message.answer("گزارش بدهکاران: /debtors\nگزارش تفکیکی مالی: /finance_report")
+        async with SessionFactory() as session:
+            report = await get_debtors_report(session, limit=10, offset=0)
+        lines = [
+            "📉 فاکتورهای دارای مانده قطعی",
+            f"تعداد: {report['invoice_count']} | مجموع مانده: {_format_irr(report['outstanding_irr'])}",
+            "پرداخت‌های در انتظار بررسی از بدهی قطعی کسر نشده‌اند.",
+            "",
+        ]
+        for item in report["rows"]:
+            invoice = item["invoice"]
+            lines.append(
+                f"{invoice.invoice_number} | {item['full_name']} | "
+                f"مانده: {_format_irr(item['balance_irr'])}"
+            )
+        if report["total_pages"] > 1:
+            lines.append("\nبرای ادامه فهرست: /debtors 2")
+        await message.answer("\n".join(lines))
     elif action == "placement":
-        await message.answer("مدیریت درخواست‌های تعیین سطح: /placement\nثبت نتیجه تعیین سطح: /placement_decide")
+        async with SessionFactory() as session:
+            rows, total = await list_placement_requests(session, page=1, page_size=10)
+        if not rows:
+            await message.answer("درخواست تعیین سطحِ باز برای بررسی وجود ندارد.")
+        else:
+            lines = [f"🎯 درخواست‌های تعیین سطح | {total} مورد", ""]
+            for item, full_name, mobile, telegram_id in rows:
+                lines.append(
+                    f"#{item.id} | {full_name} | {mobile} | وضعیت: {item.status}\n"
+                    f"تغییر وضعیت: /placement_decide {item.id} <scheduled|in_progress|cancelled>"
+                )
+            lines.append("برای ثبت نتیجه: /placement_decide <شناسه> completed <نمره ۰ تا ۱۰۰> <سطح>")
+            await message.answer("\n\n".join(lines))
     elif action == "teachers":
-        await message.answer("گزارش‌های هفتگی مدرسان: /teacher_reports")
+        async with SessionFactory() as session:
+            rows = await list_weekly_reports(session, limit=10)
+        if not rows:
+            await message.answer("هنوز گزارش هفتگی مدرسی ثبت نشده است.")
+        else:
+            lines = ["🧑‍🏫 ۱۰ گزارش هفتگی اخیر"]
+            for report, telegram_id, course_title in rows:
+                lines.append(
+                    f"#{report.id} | مدرس: {telegram_id} | دوره: {course_title}\n"
+                    f"هفته: {report.week_start} | جلسات: {report.sessions_held} | "
+                    f"حاضر: {report.present_count} | غایب: {report.absent_count}"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "absence":
-        await message.answer("غیبت‌های نیازمند پیگیری: /absence_followups")
+        async with SessionFactory() as session:
+            rows = await list_pending_absence_followups(session, limit=20)
+        if not rows:
+            await message.answer("غیبتِ در انتظار پیگیری وجود ندارد.")
+        else:
+            lines = ["📞 غیبت‌های نیازمند پیگیری"]
+            for case, session_no, enrollment_id, full_name, mobile, course_title, telegram_id in rows:
+                lines.append(
+                    f"#{case.id} | {full_name} | {course_title} | جلسه {session_no}\n"
+                    f"ثبت نتیجه: /absence_contacted {case.id} توضیح تماس"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "product_payments":
-        await message.answer("پرداخت‌های محصولات مستقل: /pack_payments")
+        async with SessionFactory() as session:
+            rows = await list_pending_product_payments(session, limit=10)
+        if not rows:
+            await message.answer("پرداخت محصول مستقلی در انتظار بررسی نیست.")
+        else:
+            lines = ["🛍 پرداخت‌های محصولات مستقل"]
+            for payment, invoice_no, order_no, user_id, telegram_id in rows:
+                lines.append(
+                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | سفارش {order_no}\n"
+                    f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
+                    f"تأیید: /pack_payment_decide {payment.id} verified | "
+                    f"رد: /pack_payment_decide {payment.id} rejected"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "attendance":
-        await message.answer("گزارش حضور و غیاب: /attendance_report\nثبت حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+        async with SessionFactory() as session:
+            courses = (await session.scalars(
+                select(CourseOffering).where(CourseOffering.is_active.is_(True))
+                .order_by(CourseOffering.title).limit(20)
+            )).all()
+        if not courses:
+            await message.answer("دوره فعالی برای گزارش حضور و غیاب وجود ندارد.")
+        else:
+            lines = ["📅 برای مشاهده گزارش حضور و غیاب، شناسه دوره را انتخاب کنید:"]
+            lines.extend(f"دوره #{course.id}: {course.title} — /attendance_report {course.id}" for course in courses)
+            lines.append("ثبت دستی حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+            await message.answer("\n".join(lines))
     else:
         await callback.answer("گزینه ناشناخته است.", show_alert=True)
         return
