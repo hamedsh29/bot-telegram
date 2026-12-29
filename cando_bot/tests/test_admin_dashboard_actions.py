@@ -1,0 +1,41 @@
+from pathlib import Path
+
+
+def test_admin_dashboard_actions_are_admin_only_and_load_live_data():
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index("async def admin_dashboard_action")
+    end = source.index("\n@router.", start)
+    handler = source[start:end]
+
+    # Authorization must happen before any dashboard branch performs a query.
+    assert handler.index("_admin_user(callback.from_user.id)") < handler.index('if action == "enrollments":')
+    assert 'show_alert=True' in handler
+
+    expected_live_actions = {
+        '"management": "get_management_summary"',
+        '"finance": "get_finance_report"',
+        '"debtors": "get_debtors_report"',
+        '"placement": "list_placement_requests"',
+        '"teachers": "list_weekly_reports"',
+        '"absence": "list_pending_absence_followups"',
+        '"product_payments": "list_pending_product_payments"',
+    }
+    for action, service in expected_live_actions.items():
+        assert f' action == {action}' in handler
+        assert service in handler
+
+    assert "CourseOffering.is_active.is_(True)" in handler
+    assert "admin_dashboard:attendance" in Path("app/bot/keyboards.py").read_text(encoding="utf-8")
+
+
+def test_dashboard_debtor_shortlist_uses_existing_paginated_command():
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index("async def admin_dashboard_action")
+    end = source.index("\n@router.", start)
+    handler = source[start:end]
+    assert 'lines.append("\\nبرای ادامه فهرست: /debtors 2")' in handler
+    command_start = source.index("async def admin_debtors_report")
+    command_end = source.index("\n@router.", command_start)
+    command = source[command_start:command_end]
+    assert "offset=(page - 1) * page_size" in command
+    assert "page > report[\"total_pages\"]" in command
