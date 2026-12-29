@@ -160,3 +160,14 @@ def test_teacher_assignment_rejects_non_teacher_and_inactive_course():
         with pytest.raises(LookupError):
             await assign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=1)
     asyncio.run(run())
+
+
+
+def test_teacher_course_list_uses_real_line_breaks_not_literal_backslash_n():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index("async def teacher_dashboard_action")
+    end = source.index("\n@router.", start)
+    handler = source[start:end]
+    assert 'callback.message.answer("\\\\n".join(lines))' not in handler
+    assert 'callback.message.answer("\\n".join(lines))' in handler
