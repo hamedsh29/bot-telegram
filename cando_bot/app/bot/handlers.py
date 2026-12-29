@@ -27,8 +27,9 @@ from app.services.teacher_reports import (set_teacher_access, submit_weekly_repo
 from datetime import date
 from app.services.product_orders import (
     create_product_order, submit_manual_payment, review_manual_payment,
-    list_pending_product_payments,
+    list_pending_product_payments, list_pending_payments,
 )
+from app.services.course_invoices import issue_course_invoice
 from app.db.session import SessionFactory
 from app.services.staff_tasks import (
     create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
@@ -1048,6 +1049,32 @@ async def pay_product_invoice(message: Message) -> None:
                 await message.bot.send_message(admin_id, admin_caption)
             except Exception:
                 logger.exception("Could not deliver payment receipt notification to admin %s", admin_id)
+
+
+@router.message(Command("course_invoice"))
+async def admin_issue_course_invoice(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        await message.answer("قالب: /course_invoice <شناسه ثبت‌نام تأییدشده>")
+        return
+    try:
+        enrollment_id = int(parts[1])
+        async with SessionFactory() as session:
+            invoice = await issue_course_invoice(
+                session, enrollment_id=enrollment_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"صدور فاکتور انجام نشد: {exc}")
+        return
+    await message.answer(
+        f"فاکتور دوره آماده است.\\nشماره: {invoice.invoice_number}\\n"
+        f"مبلغ: {_format_irr(invoice.amount_irr)}\\n"
+        f"پرداخت زبان‌آموز: /pay_invoice {invoice.invoice_number} <مبلغ به ریال>"
+    )
 
 
 @router.message(Command("pack_payments"))
