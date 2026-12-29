@@ -32,8 +32,9 @@ def test_student_profile_update_writes_audit_log_in_same_transaction():
     source = inspect.getsource(update_student_profile)
     assert 'AuditLog(' in source
     assert 'actor_user_id=actor_user_id' in source
-    assert '"before": before[field]' in source
-    assert '"after": after[field]' in source
+    assert '"changed_fields": changes' in source
+    assert '"before": before[field]' not in source
+    assert '"after": after[field]' not in source
     assert source.index('session.add(AuditLog(') < source.index('await session.commit()')
 
 
