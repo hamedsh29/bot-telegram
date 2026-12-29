@@ -39,3 +39,21 @@ def test_dashboard_debtor_shortlist_uses_existing_paginated_command():
     command = source[command_start:command_end]
     assert "offset=(page - 1) * page_size" in command
     assert "page > report[\"total_pages\"]" in command
+
+
+
+def test_support_enrollment_view_is_read_only_and_paginated():
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index("async def support_dashboard_action")
+    end = source.index("\n@router.", start)
+    handler = source[start:end]
+    assert "_send_pending_enrollments(callback.message, support_readonly=True)" in handler
+
+    helper_start = source.index("async def _send_pending_enrollments")
+    helper_end = source.index("\n@router.", helper_start)
+    helper = source[helper_start:helper_end]
+    assert "if support_readonly:" in helper
+    assert "admin_enrollments_keyboard" in helper
+    assert "فقط‌خواندنی" in helper
+    assert "support_enrollments_page:" in source
+    assert "await _support_user(callback.from_user.id)" in source
