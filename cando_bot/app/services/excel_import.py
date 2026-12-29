@@ -170,11 +170,40 @@ def course_model_values(item: dict[str, Any], department_id: int) -> dict[str, A
     return values
 
 
+def course_identity_matches(
+    existing: CourseOffering, item: dict[str, Any], existing_department_name: str | None
+) -> bool:
+    """Only update a row when its stable business identity matches the source row."""
+    return (
+        existing.course_code == item["course_code"]
+        and existing.title == item["title"]
+        and existing_department_name == item["department"]
+    )
+
+
 async def import_courses(
     session: AsyncSession, path: str | Path, filename: str | None = None, *, commit: bool = True
 ) -> dict[str, int]:
     source_name = filename or Path(path).name
     rows = read_course_rows(path)
+
+    # Fail closed before creating a batch or writing anything: source_row_number
+    # alone is not a safe identity across different workbooks.
+    for item in rows:
+        result = await session.execute(
+            select(CourseOffering, Department.name)
+            .outerjoin(Department, CourseOffering.department_id == Department.id)
+            .where(CourseOffering.source_row_number == item["source_row_number"])
+        )
+        match = result.first()
+        if match is not None:
+            existing, existing_department_name = match
+            if not course_identity_matches(existing, item, existing_department_name):
+                raise ValueError(
+                    "Course source identity mismatch at row "
+                    f"{item['source_row_number']}; refusing to overwrite an existing course."
+                )
+
     batch = ImportBatch(file_name=source_name, import_type="courses", status="processing", rows_total=len(rows))
     session.add(batch)
     await session.flush()
