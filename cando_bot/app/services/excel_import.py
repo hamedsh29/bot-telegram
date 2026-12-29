@@ -58,7 +58,9 @@ def read_course_rows(path: str | Path) -> list[dict[str, Any]]:
                 "course_code": _clean(cells[2]),
                 "price_irr": _integer(cells[3]),
                 "sessions": _integer(cells[4]),
-                "prerequisite_text": _clean(cells[5]),
+                "prerequisite_text": (
+                    None if _clean(cells[5]) in {"-", "—", "–"} else _clean(cells[5])
+                ),
                 "title": _clean(cells[6]) or "بدون عنوان",
                 "department": _clean(cells[7]) or "سایر",
                 "language": _clean(cells[8]) or "انگلیسی",
