@@ -150,6 +150,18 @@ def summarize_import(course_rows: list[dict[str, Any]], student_rows: list[dict[
                 row["source_row_number"] for row in student_rows
                 if not row.get("national_code")
             ],
+            "missing_student_mobile_rows": [
+                row["source_row_number"] for row in student_rows
+                if not row.get("student_mobile")
+            ],
+            "missing_father_mobile_rows": [
+                row["source_row_number"] for row in student_rows
+                if not row.get("father_mobile")
+            ],
+            "missing_birth_date_rows": [
+                row["source_row_number"] for row in student_rows
+                if not row.get("birth_date")
+            ],
             "duplicate_national_code_rows": duplicate_code_rows,
             "duplicate_student_mobile_rows": duplicate_mobile_rows,
         },

@@ -1,9 +1,13 @@
 from pathlib import Path
+from inspect import signature
 
 from openpyxl import Workbook
 
 from app.services.excel_import import (
+    _source_identity,
     course_model_values,
+    import_courses,
+    import_students,
     read_course_rows,
     read_student_rows,
     summarize_import,
@@ -62,6 +66,9 @@ def test_preview_flags_duplicate_ids_and_mobiles_without_exposing_values():
     assert report["students"]["duplicate_national_code_rows"] == [4, 9]
     assert report["students"]["duplicate_student_mobile_rows"] == [4, 9]
     assert report["students"]["missing_name_rows"] == [10]
+    assert report["students"]["missing_student_mobile_rows"] == [10]
+    assert report["students"]["missing_father_mobile_rows"] == [10]
+    assert report["students"]["missing_birth_date_rows"] == [10]
     assert "secret-id" not in rendered
     assert "secret-phone" not in rendered
 
@@ -77,3 +84,19 @@ def test_course_model_values_maps_raw_excel_data_to_model_metadata():
     assert values["metadata_json"] == item["raw_data"]
     assert "raw_data" not in values
     assert values["department_id"] == 7
+
+
+
+def test_import_functions_support_shared_outer_transaction():
+    assert signature(import_courses).parameters["commit"].default is True
+    assert signature(import_students).parameters["commit"].default is True
+
+
+def test_student_source_identity_is_content_addressed_and_name_independent(tmp_path: Path):
+    first = tmp_path / "students-a.xlsx"
+    second = tmp_path / "renamed-copy.xlsx"
+    first.write_bytes(b"synthetic workbook bytes")
+    second.write_bytes(b"synthetic workbook bytes")
+    assert _source_identity(first) == _source_identity(second)
+    second.write_bytes(b"different workbook bytes")
+    assert _source_identity(first) != _source_identity(second)
