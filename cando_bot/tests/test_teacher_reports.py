@@ -135,7 +135,7 @@ async def _async_scalar_none(statement):
 def test_teacher_assignment_service_records_audited_assignment():
     async def run():
         teacher = User(id=7, telegram_id=707, is_teacher=True)
-        course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0)
+        course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0, is_active=True)
         session = FakeSession(users={7: teacher}, courses={8: course})
         # The first scalar resolves the teacher; the second checks for an existing assignment.
         values = iter([teacher, None])
