@@ -92,3 +92,22 @@ def test_student_financial_status_does_not_require_a_student_profile():
     handler = source[start:end]
     assert "get_user_financial_summary(session, user.id)" in handler
     assert "profile is None" not in handler
+
+
+def test_placement_decision_rejects_non_admin_actor():
+    import asyncio
+    import pytest
+    from types import SimpleNamespace
+    from app.services.placement import decide_placement_test
+
+    class FakeSession:
+        async def get(self, model, key):
+            return SimpleNamespace(id=key, is_admin=False)
+        async def scalar(self, statement):
+            raise AssertionError("Placement request must not be queried for unauthorized actor")
+
+    with pytest.raises(PermissionError, match="فقط برای مدیر"):
+        asyncio.run(decide_placement_test(
+            FakeSession(), 5, status="completed", actor_user_id=22,
+            score=80, recommended_level="B1",
+        ))
