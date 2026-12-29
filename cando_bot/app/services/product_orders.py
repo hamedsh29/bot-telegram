@@ -114,16 +114,26 @@ async def submit_manual_payment(
     remaining = int(invoice.amount_irr) - int(paid_or_pending or 0)
     if amount_irr > remaining:
         raise ValueError("مبلغ از مانده قابل پرداخت بیشتر است")
+    normalized_tracking = (tracking_code or "").strip() or None
+    if normalized_tracking:
+        duplicate_tracking = await session.scalar(select(Payment.id).where(
+            Payment.invoice_id == invoice.id,
+            Payment.tracking_code == normalized_tracking,
+            Payment.status.in_([PaymentStatus.PENDING.value, PaymentStatus.VERIFIED.value]),
+        ))
+        if duplicate_tracking is not None:
+            raise ValueError("این کد رهگیری قبلاً برای همین فاکتور ثبت شده است")
     payment = Payment(
         invoice_id=invoice.id, amount_irr=amount_irr,
         status=PaymentStatus.PENDING.value, method=method,
-        tracking_code=(tracking_code or "").strip() or None,
+        tracking_code=normalized_tracking,
         receipt_file_id=receipt_file_id,
     )
     session.add(payment)
+    await session.flush()
     session.add(AuditLog(
         actor_user_id=user_id, action="manual_payment_submitted",
-        entity_type="payment", entity_id="pending",
+        entity_type="payment", entity_id=str(payment.id),
         details_json={"invoice_number": invoice_number, "amount_irr": amount_irr},
     ))
     await session.commit()
@@ -197,7 +207,7 @@ async def review_manual_payment(
         status_fa = "تأیید شد" if payment.status == "verified" else "رد شد"
         notice = (
             f"وضعیت پرداخت شماره {payment.id}: {status_fa}.\n"
-            + ("سفارش پس از تکمیل مبلغ فاکتور، پرداخت‌شده محسوب می‌شود."
+            + ("فاکتور پس از تکمیل مبلغ، تسویه‌شده محسوب می‌شود."
                if payment.status == "verified"
                else f"دلیل: {rejection_reason or 'برای پیگیری با پشتیبانی تماس بگیرید.'}")
         )
