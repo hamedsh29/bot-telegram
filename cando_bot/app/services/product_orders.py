@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
     AuditLog, Invoice, LearningProduct, OrderStatus, Payment, PaymentStatus,
-    ProductOrder, ProductOrderItem, User,
+    Enrollment, ProductOrder, ProductOrderItem, StudentProfile, User,
 )
 from app.services.notification_outbox import stage_notification
 
@@ -88,11 +88,25 @@ async def submit_manual_payment(
     if invoice is None:
         raise LookupError("Invoice not found")
     order = await session.get(ProductOrder, invoice.product_order_id) if invoice.product_order_id else None
-    if order is None or order.user_id != user_id:
-        raise LookupError("Invoice not found for this user")
-    if order.status in {OrderStatus.CANCELLED.value, OrderStatus.PAID.value,
-                        OrderStatus.FULFILLED.value}:
-        raise ValueError("این سفارش امکان ثبت پرداخت ندارد")
+    if invoice.product_order_id is not None:
+        if order is None or order.user_id != user_id:
+            raise LookupError("Invoice not found for this user")
+        if order.status in {OrderStatus.CANCELLED.value, OrderStatus.PAID.value,
+                            OrderStatus.FULFILLED.value}:
+            raise ValueError("این سفارش امکان ثبت پرداخت ندارد")
+    elif invoice.enrollment_id is not None:
+        enrollment_owner = await session.scalar(
+            select(StudentProfile.user_id)
+            .join(Enrollment, Enrollment.student_id == StudentProfile.id)
+            .where(Enrollment.id == invoice.enrollment_id)
+        )
+        enrollment = await session.get(Enrollment, invoice.enrollment_id)
+        if enrollment_owner != user_id or enrollment is None:
+            raise LookupError("Invoice not found for this user")
+        if enrollment.status not in {"confirmed", "completed"}:
+            raise ValueError("برای این ثبت‌نام هنوز امکان پرداخت وجود ندارد")
+    else:
+        raise ValueError("Invoice source is not configured")
     paid_or_pending = await session.scalar(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(
         Payment.invoice_id == invoice.id,
         Payment.status.in_([PaymentStatus.PENDING.value, PaymentStatus.VERIFIED.value]),
@@ -138,11 +152,25 @@ async def review_manual_payment(
     ).with_for_update())
     if invoice is None or invoice.product_order_id is None:
         raise ValueError("This workflow only reviews independent product orders")
-    order = await session.scalar(select(ProductOrder).where(
-        ProductOrder.id == invoice.product_order_id,
-    ).with_for_update())
-    if order is None:
-        raise LookupError("Order not found")
+    order = None
+    owner_user_id = None
+    if invoice.product_order_id is not None:
+        order = await session.scalar(select(ProductOrder).where(
+            ProductOrder.id == invoice.product_order_id,
+        ).with_for_update())
+        if order is None:
+            raise LookupError("Order not found")
+        owner_user_id = order.user_id
+    elif invoice.enrollment_id is not None:
+        owner_user_id = await session.scalar(
+            select(StudentProfile.user_id)
+            .join(Enrollment, Enrollment.student_id == StudentProfile.id)
+            .where(Enrollment.id == invoice.enrollment_id)
+        )
+        if owner_user_id is None:
+            raise LookupError("Enrollment owner not found")
+    else:
+        raise ValueError("Invoice source is not configured")
     old_status = payment.status
     payment.status = decision
     payment.verified_by_user_id = actor_user_id
@@ -154,7 +182,7 @@ async def review_manual_payment(
         ))
         if int(verified_total or 0) > int(invoice.amount_irr):
             raise ValueError("مجموع پرداخت‌های تأییدشده از مبلغ فاکتور بیشتر می‌شود")
-        if int(verified_total or 0) == int(invoice.amount_irr):
+        if int(verified_total or 0) == int(invoice.amount_irr) and order is not None:
             order.status = OrderStatus.PAID.value
     details = {"previous_status": old_status, "new_status": decision,
                "amount_irr": int(payment.amount_irr)}
@@ -164,7 +192,7 @@ async def review_manual_payment(
         actor_user_id=actor_user_id, action=f"manual_payment_{decision}",
         entity_type="payment", entity_id=str(payment.id), details_json=details,
     ))
-    telegram_id = await session.scalar(select(User.telegram_id).where(User.id == order.user_id))
+    telegram_id = await session.scalar(select(User.telegram_id).where(User.id == owner_user_id))
     if telegram_id:
         status_fa = "تأیید شد" if payment.status == "verified" else "رد شد"
         notice = (
@@ -181,15 +209,23 @@ async def review_manual_payment(
     return payment, int(telegram_id)
 
 
-async def list_pending_product_payments(session: AsyncSession, limit: int = 30):
+async def list_pending_payments(session: AsyncSession, limit: int = 30):
+    """List pending payments for both course invoices and independent products."""
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
     return (await session.execute(
         select(Payment, Invoice.invoice_number, ProductOrder.order_number,
-               ProductOrder.user_id, User.telegram_id)
+               Enrollment.id, User.id, User.telegram_id)
         .join(Invoice, Payment.invoice_id == Invoice.id)
-        .join(ProductOrder, Invoice.product_order_id == ProductOrder.id)
-        .join(User, ProductOrder.user_id == User.id)
+        .outerjoin(ProductOrder, Invoice.product_order_id == ProductOrder.id)
+        .outerjoin(Enrollment, Invoice.enrollment_id == Enrollment.id)
+        .outerjoin(StudentProfile, Enrollment.student_id == StudentProfile.id)
+        .join(User, User.id == func.coalesce(ProductOrder.user_id, StudentProfile.user_id))
         .where(Payment.status == PaymentStatus.PENDING.value)
         .order_by(Payment.created_at.asc(), Payment.id.asc()).limit(limit)
     )).all()
+
+
+async def list_pending_product_payments(session: AsyncSession, limit: int = 30):
+    """Backward-compatible alias; includes every pending manual payment."""
+    return await list_pending_payments(session, limit=limit)
