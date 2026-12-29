@@ -1,5 +1,6 @@
 from pathlib import Path
 from inspect import signature
+from types import SimpleNamespace
 
 from openpyxl import Workbook
 
@@ -7,6 +8,7 @@ from app.services.excel_import import (
     _department_slug,
     _source_identity,
     course_model_values,
+    course_identity_matches,
     import_courses,
     import_students,
     read_course_rows,
@@ -107,3 +109,20 @@ def test_department_slug_avoids_common_prefix_collisions():
     second = "دپارتمان-طولانی-مشترک-ب"
     assert _department_slug(first) != _department_slug(second)
     assert len(_department_slug(first)) <= 140
+
+
+
+def test_course_import_identity_guard_blocks_unrelated_rows():
+    existing = SimpleNamespace(
+        course_code="C01",
+        title="Candokids",
+    )
+    source = {
+        "course_code": "C01",
+        "title": "Candokids",
+        "department": "کودک",
+    }
+    assert course_identity_matches(existing, source, "کودک")
+    assert not course_identity_matches(existing, source, "نوجوانان")
+    changed_title = {**source, "title": "Unrelated course"}
+    assert not course_identity_matches(existing, changed_title, "کودک")
