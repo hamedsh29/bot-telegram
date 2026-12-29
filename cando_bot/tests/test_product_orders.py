@@ -114,3 +114,18 @@ def test_absence_followup_service_checks_admin_or_support_role():
     source = Path("app/services/attendance.py").read_text(encoding="utf-8")
     assert "actor = await session.get(User, actor_user_id)" in source
     assert "actor.is_admin or actor.is_support" in source
+
+
+def test_payment_review_locks_invoice_and_prevents_verified_overpayment():
+    source = inspect.getsource(product_orders.review_manual_payment)
+    assert 'select(Invoice).where(' in source
+    assert '.with_for_update()' in source
+    assert 'verified_total' in source
+    assert 'int(verified_total or 0) > int(invoice.amount_irr)' in source
+    assert 'مجموع پرداخت‌های تأییدشده از مبلغ فاکتور بیشتر می‌شود' in source
+
+
+def test_payment_audit_does_not_store_tracking_code():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert '"tracking_code": payment.tracking_code' not in source
+    assert '"invoice_number": invoice_number' in source
