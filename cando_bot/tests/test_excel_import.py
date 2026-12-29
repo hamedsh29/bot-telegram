@@ -4,6 +4,7 @@ from inspect import signature
 from openpyxl import Workbook
 
 from app.services.excel_import import (
+    _department_slug,
     _source_identity,
     course_model_values,
     import_courses,
@@ -99,3 +100,10 @@ def test_student_source_identity_is_content_addressed_and_name_independent(tmp_p
     assert _source_identity(first) == _source_identity(second)
     second.write_bytes(b"different workbook bytes")
     assert _source_identity(first) != _source_identity(second)
+
+
+def test_department_slug_avoids_common_prefix_collisions():
+    first = "دپارتمان-طولانی-مشترک-الف"
+    second = "دپارتمان-طولانی-مشترک-ب"
+    assert _department_slug(first) != _department_slug(second)
+    assert len(_department_slug(first)) <= 140
