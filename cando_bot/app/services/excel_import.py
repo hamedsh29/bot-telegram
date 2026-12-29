@@ -36,9 +36,12 @@ def _integer(value: Any, default: int = 0) -> int:
     if value is None or str(value).strip() == "":
         return default
     try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return default
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Expected a whole-number Excel value") from exc
+    if not numeric.is_integer():
+        raise ValueError("Expected a whole-number Excel value")
+    return int(numeric)
 
 
 def read_course_rows(path: str | Path) -> list[dict[str, Any]]:
