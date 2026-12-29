@@ -1071,10 +1071,13 @@ async def admin_issue_course_invoice(message: Message) -> None:
     except (ValueError, LookupError, PermissionError) as exc:
         await message.answer(f"صدور فاکتور انجام نشد: {exc}")
         return
+    payment_line = (
+        f"پرداخت زبان‌آموز: /pay_invoice {invoice.invoice_number} <مبلغ به ریال>"
+        if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد."
+    )
     await message.answer(
         f"فاکتور دوره آماده است.\nشماره: {invoice.invoice_number}\n"
-        f"مبلغ: {_format_irr(invoice.amount_irr)}\n"
-        f"پرداخت زبان‌آموز: /pay_invoice {invoice.invoice_number} <مبلغ به ریال>"
+        f"مبلغ: {_format_irr(invoice.amount_irr)}\n{payment_line}"
     )
 
 
