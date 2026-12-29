@@ -161,7 +161,8 @@ def test_teacher_assignment_service_records_audited_assignment():
 def test_teacher_assignment_rejects_non_teacher_and_inactive_course():
     async def run():
         user = User(id=7, telegram_id=707, is_teacher=False)
-        session = FakeSession(users={7: user})
+        admin = User(id=1, telegram_id=101, is_admin=True)
+        session = FakeSession(users={7: user, 1: admin})
         with pytest.raises(LookupError):
             await assign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=1)
     asyncio.run(run())
