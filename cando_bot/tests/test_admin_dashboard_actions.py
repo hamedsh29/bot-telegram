@@ -18,7 +18,7 @@ def test_admin_dashboard_actions_are_admin_only_and_load_live_data():
         '"placement"': "list_placement_requests",
         '"teachers"': "list_weekly_reports",
         '"absence"': "list_pending_absence_followups",
-        '"product_payments"': "list_pending_product_payments",
+        '"product_payments"': "list_pending_payments",
     }
     for action, service in expected_live_actions.items():
         assert f' action == {action}' in handler
