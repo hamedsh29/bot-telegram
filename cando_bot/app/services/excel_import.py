@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import CourseOffering, Department, ImportedStudent, ImportBatch
+
+
+def _source_identity(path: str | Path) -> str:
+    """Content-addressed identity: renaming the same workbook does not duplicate rows."""
+    digest = sha256(Path(path).read_bytes()).hexdigest()
+    return f"sha256:{digest}"
 
 
 def _clean(value: Any) -> str | None:
@@ -205,16 +212,18 @@ async def import_courses(
     batch.status = "completed" if not errors else "completed_with_errors"
     batch.errors_json = errors
     if commit:
+        if commit:
         await session.commit()
     return {"total": len(rows), "success": succeeded, "failed": len(errors)}
 
 
 async def import_students(
-    session: AsyncSession, path: str | Path, filename: str | None = None
+    session: AsyncSession, path: str | Path, filename: str | None = None, *, commit: bool = True
 ) -> dict[str, int]:
-    source_name = filename or Path(path).name
+    display_name = filename or Path(path).name
+    source_name = _source_identity(path)
     rows = read_student_rows(path)
-    batch = ImportBatch(file_name=source_name, import_type="students", status="processing", rows_total=len(rows))
+    batch = ImportBatch(file_name=display_name, import_type="students", status="processing", rows_total=len(rows))
     session.add(batch)
     await session.flush()
     succeeded = 0
@@ -244,7 +253,7 @@ async def import_students(
                 await session.flush()
             succeeded += 1
         except Exception as exc:
-            errors.append({"row": item["source_row_number"], "error": str(exc)[:300]})
+            errors.append({"row": item["source_row_number"], "error_type": type(exc).__name__})
     batch.rows_success = succeeded
     batch.rows_failed = len(errors)
     batch.status = "completed" if not errors else "completed_with_errors"
