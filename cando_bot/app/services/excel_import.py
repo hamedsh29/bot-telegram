@@ -212,7 +212,6 @@ async def import_courses(
     batch.status = "completed" if not errors else "completed_with_errors"
     batch.errors_json = errors
     if commit:
-        if commit:
         await session.commit()
     return {"total": len(rows), "success": succeeded, "failed": len(errors)}
 
@@ -258,5 +257,6 @@ async def import_students(
     batch.rows_failed = len(errors)
     batch.status = "completed" if not errors else "completed_with_errors"
     batch.errors_json = errors
-    await session.commit()
+    if commit:
+        await session.commit()
     return {"total": len(rows), "success": succeeded, "failed": len(errors)}
