@@ -14,13 +14,15 @@ SEED_FILE = Path(__file__).resolve().parents[2] / "data" / "course_offerings_see
 
 
 async def seed_course_offerings(session: AsyncSession) -> dict[str, int]:
-    """Idempotently load the approved, non-personal course catalog snapshot."""
+    """Idempotently synchronize the approved, non-personal course catalog snapshot."""
     if not SEED_FILE.exists():
         raise FileNotFoundError(f"Course catalog seed file is missing: {SEED_FILE}")
     rows = json.loads(SEED_FILE.read_text(encoding="utf-8"))
     inserted = updated = 0
-    for item in rows:
-        department_name = (item.get("department") or "سایر").strip()
+    for row in rows:
+        (source_row, code, price, sessions, prerequisite, title,
+         department_name, language, display_order, is_active) = row
+        department_name = (department_name or "سایر").strip()
         department = await session.scalar(
             select(Department).where(Department.name == department_name)
         )
@@ -30,27 +32,24 @@ async def seed_course_offerings(session: AsyncSession) -> dict[str, int]:
             session.add(department)
             await session.flush()
 
-        source_row = int(item["source_row_number"])
         offering = await session.scalar(
-            select(CourseOffering).where(
-                CourseOffering.source_row_number == source_row
-            )
+            select(CourseOffering).where(CourseOffering.source_row_number == int(source_row))
         )
         values = {
-            "course_code": item.get("course_code"),
-            "language": item.get("language") or "انگلیسی",
+            "course_code": code,
+            "price_irr": int(price or 0),
+            "sessions": int(sessions or 0),
+            "prerequisite_text": None if prerequisite in (None, "-") else str(prerequisite),
+            "title": title or "بدون عنوان",
             "department_id": department.id,
-            "title": item.get("title") or "بدون عنوان",
-            "title_normalized": " ".join((item.get("title") or "").lower().split()),
-            "prerequisite_text": item.get("prerequisite_text"),
-            "sessions": int(item.get("sessions") or 0),
-            "price_irr": int(item.get("price_irr") or 0),
-            "display_order": int(item.get("display_order") or 0),
-            "is_active": bool(item.get("is_active", False)),
-            "metadata_json": item.get("raw_data") or {},
+            "language": language or "انگلیسی",
+            "display_order": int(display_order or 0),
+            "is_active": bool(is_active),
+            "title_normalized": " ".join((title or "").lower().split()),
+            "metadata_json": {"source_file": "course_offerings_seed.json", "source_row_number": int(source_row)},
         }
         if offering is None:
-            session.add(CourseOffering(source_row_number=source_row, **values))
+            session.add(CourseOffering(source_row_number=int(source_row), **values))
             inserted += 1
         else:
             for key, value in values.items():
