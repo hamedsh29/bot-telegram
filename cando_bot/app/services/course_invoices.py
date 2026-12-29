@@ -58,7 +58,8 @@ async def issue_course_invoice(
             recipient_telegram_id=int(telegram_id),
             message_text=(
                 f"فاکتور شهریه دوره شما صادر شد.\nشماره فاکتور: {invoice.invoice_number}\n"
-                f"مبلغ: {int(invoice.amount_irr):,} ریال\nبرای ثبت پرداخت: /pay_invoice {invoice.invoice_number} {int(invoice.amount_irr)}"
+                + (f"مبلغ: {int(invoice.amount_irr):,} ریال\nبرای ثبت پرداخت: /pay_invoice {invoice.invoice_number} {int(invoice.amount_irr)}"
+                   if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد.")
             ),
         )
     await session.commit()
