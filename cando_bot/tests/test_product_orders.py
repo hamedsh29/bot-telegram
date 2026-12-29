@@ -165,3 +165,12 @@ def test_telegram_admin_has_course_invoice_command_and_unified_payment_queue():
     assert 'issue_course_invoice(' in source
     assert 'list_pending_payments(session, limit=30)' in source
     assert 'تمام پرداخت‌های در انتظار بررسی' in source
+
+
+def test_admin_payment_commands_keep_legacy_aliases_and_add_generic_names():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("payments")' in source
+    assert 'Command("pack_payments")' in source
+    assert 'Command("payment_decide")' in source
+    assert 'Command("pack_payment_decide")' in source
