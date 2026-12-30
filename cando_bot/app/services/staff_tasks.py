@@ -111,7 +111,9 @@ async def update_staff_task_status(
     actor = await session.get(User, actor_user_id)
     if actor is None:
         raise PermissionError("کاربر مجاز پیدا نشد.")
-    task = await session.get(StaffTask, task_id)
+    task = await session.scalar(
+        select(StaffTask).where(StaffTask.id == task_id).with_for_update()
+    )
     if task is None:
         raise LookupError("وظیفه پیدا نشد.")
     if actor.id != task.assigned_to_user_id and not actor.is_admin:
