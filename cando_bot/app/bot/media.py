@@ -399,16 +399,6 @@ def media_item_actions_keyboard(target: str, association_id: int, active: bool) 
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@router.callback_query(F.data == "admin_dashboard:media")
-async def open_media_admin(callback: CallbackQuery) -> None:
-    if not await _is_admin(callback.from_user.id):
-        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
-        return
-    if callback.message:
-        await callback.message.answer("مدیریت رسانه و محتوای آموزشی؛ عملیات را از منو انتخاب کنید:", reply_markup=media_admin_menu())
-    await callback.answer()
-
-
 @router.callback_query(F.data.startswith("media:add:"))
 async def media_add_choose_target(callback: CallbackQuery) -> None:
     if not await _is_admin(callback.from_user.id):
