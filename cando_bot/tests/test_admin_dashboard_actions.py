@@ -97,7 +97,7 @@ def test_student_national_code_unique_migration_has_duplicate_preflight():
     migration = Path(
         "alembic/versions/0012_unique_student_national_codes.py"
     ).read_text(encoding="utf-8")
-    assert 'revision = "0012_unique_student_national_codes"' in migration
+    assert 'revision = "0012_student_national_code"' in migration
     assert 'down_revision = "0011_imported_student_links"' in migration
     assert "GROUP BY national_code HAVING COUNT(*) > 1" in migration
     assert "uq_student_profiles_national_code_not_null" in migration
