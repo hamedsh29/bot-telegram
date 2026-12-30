@@ -315,12 +315,18 @@ async def main_menu_action(callback: CallbackQuery, state: FSMContext) -> None:
         await about(message)
     elif action == "support":
         await support(message)
-    elif action in {"language", "games"}:
+    elif action == "language":
         await message.answer(
-            "بخش موردنظر را انتخاب کنید:",
+            "ابزارهای یادگیری زبان:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🧠 ابزارهای زبان", callback_data="language:open_tools")],
-                [InlineKeyboardButton(text="🎮 بازی و سرگرمی", callback_data="language:open_games")],
+                [InlineKeyboardButton(text="🧠 ورود به ابزارهای زبان", callback_data="language:open_tools")],
+            ]),
+        )
+    elif action == "games":
+        await message.answer(
+            "بازی و سرگرمی:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🎮 مشاهده بازی‌ها", callback_data="language:open_games")],
             ]),
         )
     elif action == "learning":
