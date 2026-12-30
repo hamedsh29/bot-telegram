@@ -492,7 +492,7 @@ async def media_choose_list_target(callback: CallbackQuery) -> None:
     async with SessionFactory() as session:
         rows = (await session.execute(text(f"SELECT id, title FROM {table} WHERE is_active=true ORDER BY title"))).mappings().all()
     if callback.message:
-        await callback.message.answer("برای مشاهده رسانه‌ها، مورد را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows))
+        await callback.message.answer("برای مشاهده رسانه‌ها، مورد را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows, mode="list_target"))
     await callback.answer()
 
 
