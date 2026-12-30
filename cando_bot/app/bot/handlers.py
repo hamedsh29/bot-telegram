@@ -888,27 +888,21 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
             placement_exists = True
     await state.clear()
     summary = (
-        "پروندهٔ شما ثبت شد.
-"
-        f"نام: {data['full_name']}
-"
-        f"همراه: {data['mobile']}
-"
-        f"تاریخ تولد: {data.get('birth_date') or 'ثبت نشده'}
-"
-        f"کد ملی: {'ثبت شد' if data.get('national_code') else 'ثبت نشده'}
-"
-        f"سرپرست: {data.get('guardian_name') or 'ثبت نشده'}
-"
-        f"همراه سرپرست: {data.get('father_mobile') or 'ثبت نشده'}
-
-"
+        "پروندهٔ شما ثبت شد.\n"
+        f"نام: {data['full_name']}\n"
+        f"همراه: {data['mobile']}\n"
+        f"تاریخ تولد: {data.get('birth_date') or 'ثبت نشده'}\n"
+        f"کد ملی: {'ثبت شد' if data.get('national_code') else 'ثبت نشده'}\n"
+        f"سرپرست: {data.get('guardian_name') or 'ثبت نشده'}\n"
+        f"همراه سرپرست: {data.get('father_mobile') or 'ثبت نشده'}\n\n"
     )
     if placement_exists:
         summary += "درخواست تعیین سطح فعال قبلی شما موجود است و برای پیگیری به واحد آموزش ارجاع شده است."
     else:
-        summary += f"درخواست تعیین سطح شما ثبت شد. شماره پیگیری: {placement_id}
-پس از ثبت نتیجه، دوره‌های متناسب با سطح شما نمایش داده می‌شوند."
+        summary += (
+            f"درخواست تعیین سطح شما ثبت شد. شماره پیگیری: {placement_id}\n"
+            "پس از ثبت نتیجه، دوره‌های متناسب با سطح شما نمایش داده می‌شوند."
+        )
     await message.answer(summary)
 
 
