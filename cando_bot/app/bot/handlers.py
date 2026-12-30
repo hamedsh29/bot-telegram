@@ -30,6 +30,7 @@ from app.services.product_orders import (
     list_pending_product_payments, list_pending_payments, record_payment_refund,
 )
 from app.services.course_invoices import issue_course_invoice
+from app.services.imported_students import list_unlinked_imported_students, link_imported_student
 from app.db.session import SessionFactory
 from app.services.staff_tasks import (
     create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
@@ -1343,6 +1344,78 @@ async def admin_debtors_report(message: Message) -> None:
         await message.answer(f"برای صفحه بعد: /debtors {page + 1} | صفحه قبل: /debtors {max(1, page - 1)}")
     elif page > 1:
         await message.answer(f"برای صفحه قبل: /debtors {page - 1}")
+
+
+@router.message(Command("imported_students"))
+async def admin_imported_students(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی به پرونده‌های واردشده مجاز نیست.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    try:
+        page = int(parts[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))) if len(parts) > 1 else 1
+        async with SessionFactory() as session:
+            report = await list_unlinked_imported_students(session, page=page, page_size=10)
+    except ValueError:
+        await message.answer("شماره صفحه نامعتبر است. نمونه: /imported_students 2")
+        return
+    lines = [
+        f"پرونده‌های واردشده و هنوز متصل‌نشده | صفحه {page} از {report['total_pages']}",
+        f"تعداد باقی‌مانده: {report['total']}",
+        "برای اتصال، ابتدا شناسه تلگرام را با خود هنرجو تطبیق دهید؛ شماره همراه فقط چهار رقم آخر نمایش داده می‌شود.",
+        "",
+    ]
+    for item in report["rows"]:
+        mobile = (item.student_mobile or "").strip()
+        masked_mobile = f"***{mobile[-4:]}" if mobile else "ثبت نشده"
+        lines.append(
+            f"پرونده واردشده #{item.id} | ردیف منبع {item.source_row_number}\n"
+            f"نام: {item.full_name or 'ثبت نشده'} | همراه: {masked_mobile}\n"
+            f"کد ملی: {'ثبت شده' if item.national_code else 'ثبت نشده'}"
+        )
+    if not report["rows"]:
+        lines.append("پرونده متصل‌نشده‌ای باقی نمانده است.")
+    if page < report["total_pages"]:
+        lines.append(f"صفحه بعد: /imported_students {page + 1}")
+    await message.answer("\n\n".join(lines))
+
+
+@router.message(Command("imported_link"))
+async def admin_link_imported_student(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("اتصال پرونده واردشده فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer(
+            "قالب: /imported_link <شناسه پرونده واردشده> <شناسه تلگرام>\n"
+            "کاربر مقصد باید قبلاً /start را اجرا کرده باشد."
+        )
+        return
+    try:
+        imported_id = int(parts[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+        telegram_id = int(parts[2].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+        if imported_id < 1 or telegram_id < 1:
+            raise ValueError("شناسه‌ها باید مثبت باشند.")
+        async with SessionFactory() as session:
+            item, profile = await link_imported_student(
+                session,
+                imported_student_id=imported_id,
+                telegram_id=telegram_id,
+                actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"اتصال انجام نشد: {exc}")
+        return
+    except Exception:
+        await message.answer("خطای داخلی هنگام اتصال پرونده رخ داد؛ هیچ تأیید موفقیتی ثبت نشده است.")
+        return
+    await message.answer(
+        f"پرونده واردشده #{item.id} به پرونده زبان‌آموز #{profile.id} متصل شد.\n"
+        "اتصال با اقدام صریح مدیر انجام شد و در گزارش ممیزی ثبت شده است."
+    )
 
 
 @router.message(Command("teacher_access"))
