@@ -333,7 +333,7 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
                         callback_data=f"admin_placement_status:cancelled:{item.id}")
                 ])
             lines.append("برای ثبت نمره و سطح نهایی، از گردش‌کار ثبت نتیجه استفاده می‌شود.")
-            await message.answer("\\n\\n".join(lines),
+            await message.answer("\n\n".join(lines),
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard_rows))
     elif action == "teachers":
         async with SessionFactory() as session:
