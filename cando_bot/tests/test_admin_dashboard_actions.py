@@ -68,3 +68,36 @@ def test_staff_task_status_transitions_lock_the_task_row():
     assert 'task.status not in {"open", "in_progress"}' in source
     assert "completion_note" in source
     assert 'action=f"staff_task_{status}"' in source
+
+
+def test_student_national_code_is_database_unique_and_nullable():
+    from app.db.models import StudentProfile
+
+    index = next(
+        item for item in StudentProfile.__table__.indexes
+        if item.name == "uq_student_profiles_national_code_not_null"
+    )
+    assert index.unique is True
+    assert "national_code" in {column.name for column in index.columns}
+    assert index.dialect_options["postgresql"]["where"] is not None
+
+
+def test_imported_student_linking_handles_concurrent_unique_conflicts():
+    import inspect
+    from app.services import imported_students
+
+    source = inspect.getsource(imported_students.link_imported_student)
+    assert "with_for_update()" in source
+    assert "except IntegrityError as exc:" in source
+    assert "await session.rollback()" in source
+    assert "این کد ملی یا حساب کاربری هم‌زمان" in source
+
+
+def test_student_national_code_unique_migration_has_duplicate_preflight():
+    migration = Path(
+        "alembic/versions/0012_unique_student_national_codes.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0012_unique_student_national_codes"' in migration
+    assert 'down_revision = "0011_imported_student_links"' in migration
+    assert "GROUP BY national_code HAVING COUNT(*) > 1" in migration
+    assert "uq_student_profiles_national_code_not_null" in migration
