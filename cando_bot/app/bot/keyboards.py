@@ -6,6 +6,7 @@ def main_menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="📚 مشاهده دوره‌ها"), KeyboardButton(text="🛍 محصولات مستقل")],
             [KeyboardButton(text="📝 ثبت‌نام"), KeyboardButton(text="🎯 تعیین سطح")],
+            [KeyboardButton(text="🎓 دوره‌های پیشنهادی من")],
             [KeyboardButton(text="💳 وضعیت مالی"), KeyboardButton(text="🎧 محتوای آموزشی من")],
             [KeyboardButton(text="🧠 ابزارهای زبان"), KeyboardButton(text="🎮 بازی و سرگرمی")],
             [KeyboardButton(text="ℹ️ درباره کندو"), KeyboardButton(text="☎️ ارتباط با پشتیبانی")],
