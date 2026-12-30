@@ -780,6 +780,37 @@ def _registration_digits(value: str) -> str:
     return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
 
 
+async def _persist_registration_progress(telegram_id: int, data: dict) -> None:
+    # Persist completed profile fields as the learner advances; partial name-only
+    # input remains in FSM until the required mobile number is collected.
+    if not data.get("full_name") or not data.get("mobile"):
+        return
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None or user.status != "active":
+            raise LookupError("حساب کاربری فعال پیدا نشد.")
+        profile = await session.scalar(select(StudentProfile).where(StudentProfile.user_id == user.id))
+        if profile is None:
+            profile = StudentProfile(
+                user_id=user.id, full_name=data["full_name"], mobile=data["mobile"],
+                birth_date=data.get("birth_date"), national_code=data.get("national_code"),
+                guardian_name=data.get("guardian_name"), father_mobile=data.get("father_mobile"),
+            )
+            session.add(profile)
+        else:
+            profile.full_name = data["full_name"]
+            profile.mobile = data["mobile"]
+            if data.get("birth_date"):
+                profile.birth_date = data["birth_date"]
+            if data.get("national_code"):
+                profile.national_code = data["national_code"]
+            if data.get("guardian_name"):
+                profile.guardian_name = data["guardian_name"]
+            if data.get("father_mobile"):
+                profile.father_mobile = data["father_mobile"]
+        await session.commit()
+
+
 @router.message(RegistrationStates.full_name, F.text)
 async def registration_name(message: Message, state: FSMContext) -> None:
     value = " ".join((message.text or "").split())
@@ -799,6 +830,7 @@ async def registration_mobile(message: Message, state: FSMContext) -> None:
         await message.answer("شماره همراه معتبر نیست. شماره را با ۰۹ و به‌صورت ۱۱ رقمی وارد کنید.")
         return
     await state.update_data(mobile=value)
+    await _persist_registration_progress(message.from_user.id, await state.get_data())
     await _registration_ask(message, state, "birth_date")
 
 
@@ -814,6 +846,7 @@ async def registration_birth_date(message: Message, state: FSMContext) -> None:
         return
     value = f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
     await state.update_data(birth_date=value)
+    await _persist_registration_progress(message.from_user.id, await state.get_data())
     await _registration_ask(message, state, "national_code")
 
 
@@ -826,6 +859,7 @@ async def registration_national_code(message: Message, state: FSMContext) -> Non
         await message.answer("کد ملی باید ۱۰ رقم باشد یا گزینهٔ رد کردن را انتخاب کنید.")
         return
     await state.update_data(national_code=value or None)
+    await _persist_registration_progress(message.from_user.id, await state.get_data())
     await _registration_ask(message, state, "guardian_name")
 
 
@@ -838,6 +872,7 @@ async def registration_guardian_name(message: Message, state: FSMContext) -> Non
         await message.answer("نام واردشده بیش از حد طولانی است. دوباره وارد کنید یا رد کنید.")
         return
     await state.update_data(guardian_name=value or None)
+    await _persist_registration_progress(message.from_user.id, await state.get_data())
     await _registration_ask(message, state, "father_mobile")
 
 
@@ -851,6 +886,7 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
         return
     await state.update_data(father_mobile=value or None)
     data = await state.get_data()
+    await _persist_registration_progress(message.from_user.id, data)
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         if user is None or user.status != "active":
