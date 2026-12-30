@@ -116,6 +116,7 @@ def admin_dashboard_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="🛍 پرداخت محصولات", callback_data="admin_dashboard:product_payments"),
             InlineKeyboardButton(text="📅 گزارش حضور و غیاب", callback_data="admin_dashboard:attendance"),
         ],
+        [InlineKeyboardButton(text="📣 ارسال پیام همگانی و کانال‌ها", callback_data="admin_dashboard:broadcast")],
     ])
 
 

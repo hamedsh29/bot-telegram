@@ -7,6 +7,7 @@ from aiogram.fsm.storage.memory import SimpleEventIsolation
 from app.services.fsm_storage import SQLAlchemyFSMStorage
 
 from app.bot.handlers import router
+from app.bot.broadcast import router as broadcast_router
 from app.config import settings
 from app.db.session import engine
 from app.services.notification_worker import notification_worker_loop
@@ -45,6 +46,7 @@ async def main() -> None:
             events_isolation=SimpleEventIsolation(),
         )
         dp.include_router(router)
+        dp.include_router(broadcast_router)
         worker_task = asyncio.create_task(
             notification_worker_loop(bot),
             name="cando-notification-worker",
