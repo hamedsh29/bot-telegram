@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog, ImportedStudent, StudentProfile, User
@@ -94,7 +95,13 @@ async def link_imported_student(
         birth_date=(item.birth_date or "").strip() or None,
     )
     session.add(profile)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ValueError(
+            "این کد ملی یا حساب کاربری هم‌زمان در پروندهٔ دیگری ثبت شده است؛ اتصال انجام نشد."
+        ) from exc
 
     item.linked_user_id = user.id
     item.linked_by_user_id = actor_user_id
