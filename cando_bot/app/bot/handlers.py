@@ -730,7 +730,7 @@ async def _registration_ask(message: Message, state: FSMContext, field: str) -> 
         "birth_date": ("تاریخ تولد را وارد کنید. نمونه: ۱۳۷۴/۰۵/۲۹ یا 1995-08-20", RegistrationStates.birth_date, False),
         "national_code": ("کد ملی را وارد کنید؛ اگر فعلاً نمی‌خواهید ثبت کنید، «رد کردن» را بزنید.", RegistrationStates.national_code, True),
         "guardian_name": ("نام پدر یا سرپرست را وارد کنید؛ در صورت تمایل می‌توانید رد کنید.", RegistrationStates.guardian_name, True),
-        "father_mobile": ("شماره همراه پدر یا سرپرست را وارد کنید؛ در صورت تمایل می‌توانید رد کنید.", RegistrationStates.father_mobile, True),
+        "father_mobile": ("شماره همراه پدر یا سرپرست را وارد کنید؛ در صورت نداشتن یا نخواستن ثبت، عبارت «رد» را بفرستید.", RegistrationStates.father_mobile, False),
     }
     prompt, next_state, optional = prompts[field]
     await state.set_state(next_state)
