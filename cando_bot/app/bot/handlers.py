@@ -373,6 +373,8 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             lines.extend(f"دوره #{course.id}: {course.title} — /attendance_report {course.id}" for course in courses)
             lines.append("ثبت دستی حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
             await message.answer("\n".join(lines))
+    elif action == "home":
+        await message.answer("🛠 داشبورد مدیریت کندو", reply_markup=admin_dashboard_keyboard())
     else:
         await callback.answer("گزینه ناشناخته است.", show_alert=True)
         return
