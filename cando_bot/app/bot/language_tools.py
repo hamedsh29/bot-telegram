@@ -166,6 +166,23 @@ async def _show_question(target, state: FSMContext, quiz_code: str, index: int, 
     )
 
 
+async def _show_flashcard(target, state: FSMContext, index: int) -> None:
+    if index >= len(WORDS):
+        await state.update_data(flashcard_index=0)
+        await target.answer("🎉 این دور فلش‌کارت‌ها تمام شد! برای مرور دوباره از منوی ابزارهای زبان وارد شو.")
+        return
+    en, fa, example_en, example_fa = WORDS[index]
+    await state.update_data(flashcard_index=index)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ یاد گرفتم", callback_data=f"language:flashcard:known:{index}")],
+        [InlineKeyboardButton(text="➡️ کارت بعدی", callback_data=f"language:flashcard:next:{index}")],
+    ])
+    await target.answer(
+        f"🗂 فلش‌کارت {index + 1} از {len(WORDS)}\\n\\n**{en}**\\n{fa}\\n\\nمثال: {example_en}\\nترجمه: {example_fa}",
+        reply_markup=keyboard,
+    )
+
+
 async def _finish_quiz(target, state: FSMContext, user_id: int, quiz_code: str, score: int) -> None:
     total = len(QUIZZES[quiz_code])
     async with SessionFactory() as session:
@@ -226,6 +243,32 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "flashcards":
+        await state.update_data(flashcard_index=0)
+        await _show_flashcard(callback.message, state, 0)
+        await callback.answer()
+        return
+    if action[1] == "flashcard" and len(action) == 4:
+        try:
+            kind, index = action[2], int(action[3])
+            data = await state.get_data()
+            if kind not in {"known", "next"} or index != int(data.get("flashcard_index", -1)):
+                raise ValueError
+        except (ValueError, TypeError):
+            await callback.answer("این کارت دیگر فعال نیست؛ مرور را دوباره شروع کن.", show_alert=True)
+            return
+        if kind == "known":
+            en, _fa, _example_en, _example_fa = WORDS[index]
+            async with SessionFactory() as session:
+                await session.execute(text(
+                    "INSERT INTO language_flashcard_progress (telegram_id, word, status) "
+                    "VALUES (:telegram_id, :word, 'known') "
+                    "ON CONFLICT (telegram_id, word) DO UPDATE SET status='known', reviewed_at=now()"
+                ), {"telegram_id": callback.from_user.id, "word": en})
+                await session.commit()
+        await _show_flashcard(callback.message, state, index + 1)
+        await callback.answer("ثبت شد" if kind == "known" else "کارت بعدی")
+        return
     if action[1] == "word":
         en, fa, example_en, example_fa = word_of_day()
         if callback.message:
@@ -265,7 +308,7 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             else:
                 lines = ["📊 ۱۰ نتیجهٔ اخیر بازی‌ها"]
                 for code, score, total, completed in rows:
-                    label = "واژگان" if code == "vocabulary" else "گرامر"
+                    label = {"vocabulary": "واژگان", "grammar": "گرامر", "sentence": "ساخت جمله"}.get(code, code)
                     lines.append(f"{label}: {score}/{total} — {completed:%Y-%m-%d}")
                 await callback.message.answer("\n".join(lines))
         await callback.answer()
