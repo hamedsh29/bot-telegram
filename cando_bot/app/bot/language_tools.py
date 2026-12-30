@@ -178,7 +178,7 @@ async def _show_flashcard(target, state: FSMContext, index: int) -> None:
         [InlineKeyboardButton(text="➡️ کارت بعدی", callback_data=f"language:flashcard:next:{index}")],
     ])
     await target.answer(
-        f"🗂 فلش‌کارت {index + 1} از {len(WORDS)}\\n\\n**{en}**\\n{fa}\\n\\nمثال: {example_en}\\nترجمه: {example_fa}",
+        f"🗂 فلش‌کارت {index + 1} از {len(WORDS)}\n\n**{en}**\n{fa}\n\nمثال: {example_en}\nترجمه: {example_fa}",
         reply_markup=keyboard,
     )
 
