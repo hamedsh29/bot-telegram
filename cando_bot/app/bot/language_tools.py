@@ -1,0 +1,277 @@
+"""Free, offline-first learner language tools: bilingual mini-dictionary and quizzes."""
+from __future__ import annotations
+
+from datetime import date
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from sqlalchemy import text
+
+from app.db.session import SessionFactory
+
+router = Router()
+
+
+class LanguageToolStates(StatesGroup):
+    dictionary_query = State()
+
+
+# Curated starter dictionary. It works without paid APIs or external credentials.
+WORDS = [
+    ("hello", "سلام", "Hello! How are you?", "سلام! حالت چطور است؟"),
+    ("goodbye", "خداحافظ", "Goodbye. See you tomorrow.", "خداحافظ. فردا می‌بینمت."),
+    ("please", "لطفاً", "Please open the window.", "لطفاً پنجره را باز کن."),
+    ("thank you", "متشکرم", "Thank you for your help.", "برای کمکت متشکرم."),
+    ("water", "آب", "I would like a glass of water.", "یک لیوان آب می‌خواهم."),
+    ("book", "کتاب", "This is my English book.", "این کتاب انگلیسی من است."),
+    ("school", "مدرسه", "The school is near my home.", "مدرسه نزدیک خانه من است."),
+    ("teacher", "معلم", "Our teacher is kind.", "معلم ما مهربان است."),
+    ("student", "دانش‌آموز", "The student is reading.", "دانش‌آموز در حال مطالعه است."),
+    ("family", "خانواده", "My family lives in Semnan.", "خانواده من در سمنان زندگی می‌کند."),
+    ("friend", "دوست", "She is my best friend.", "او بهترین دوست من است."),
+    ("beautiful", "زیبا", "What a beautiful day!", "چه روز زیبایی!"),
+    ("important", "مهم", "Practice is important.", "تمرین مهم است."),
+    ("learn", "یاد گرفتن", "I learn English every day.", "من هر روز انگلیسی یاد می‌گیرم."),
+    ("teach", "آموزش دادن", "They teach English at Cando.", "آن‌ها در کندو انگلیسی آموزش می‌دهند."),
+    ("speak", "صحبت کردن", "Can you speak slowly?", "می‌توانی آهسته صحبت کنی؟"),
+    ("listen", "گوش دادن", "Listen and repeat.", "گوش بده و تکرار کن."),
+    ("read", "خواندن", "I read a story.", "من یک داستان می‌خوانم."),
+    ("write", "نوشتن", "Write your name here.", "نامت را اینجا بنویس."),
+    ("travel", "سفر کردن", "We travel by train.", "ما با قطار سفر می‌کنیم."),
+    ("airport", "فرودگاه", "Where is the airport?", "فرودگاه کجاست؟"),
+    ("restaurant", "رستوران", "Let's eat at this restaurant.", "بیا در این رستوران غذا بخوریم."),
+    ("menu", "منو", "May I see the menu?", "ممکن است منو را ببینم؟"),
+    ("price", "قیمت", "What is the price?", "قیمت چقدر است؟"),
+    ("help", "کمک", "Can you help me?", "می‌توانی به من کمک کنی؟"),
+    ("appointment", "قرار ملاقات", "I have an appointment at ten.", "من ساعت ده قرار ملاقات دارم."),
+    ("comfortable", "راحت", "These shoes are comfortable.", "این کفش‌ها راحت هستند."),
+    ("expensive", "گران", "This bag is too expensive.", "این کیف خیلی گران است."),
+    ("cheap", "ارزان", "This shop sells cheap books.", "این فروشگاه کتاب‌های ارزان می‌فروشد."),
+    ("improve", "بهبود دادن", "I want to improve my speaking.", "می‌خواهم مکالمه‌ام را بهتر کنم."),
+]
+
+
+QUIZZES = {
+    "vocabulary": [
+        ("What is the meaning of 'reliable'?", ["قابل اعتماد", "خطرناک", "خسته", "گران"], 0,
+         "Reliable یعنی قابل اعتماد؛ مثل a reliable friend."),
+        ("Choose the English word for «رزرو کردن».", ["Cancel", "Book", "Borrow", "Break"], 1,
+         "Book a table یعنی یک میز رزرو کردن."),
+        ("What does 'improve' mean?", ["فراموش کردن", "بهبود دادن", "توضیح دادن", "پنهان کردن"], 1,
+         "Improve یعنی بهتر کردن یا پیشرفت دادن."),
+        ("Choose the opposite of 'cheap'.", ["Free", "Small", "Expensive", "Easy"], 2,
+         "متضاد cheap واژهٔ expensive است."),
+        ("Complete: I am interested ___ music.", ["on", "at", "in", "for"], 2,
+         "ساختار درست interested in است."),
+    ],
+    "grammar": [
+        ("She ___ to school every day.", ["go", "goes", "going", "gone"], 1,
+         "در زمان حال ساده، برای he/she/it به فعل s یا es اضافه می‌شود."),
+        ("They have lived here ___ 2020.", ["for", "since", "during", "from"], 1,
+         "Since با نقطهٔ شروع زمان به کار می‌رود."),
+        ("If I had more time, I ___ travel.", ["will", "would", "am", "have"], 1,
+         "در شرطی نوع دوم از would + فعل ساده استفاده می‌کنیم."),
+        ("I have never ___ to London.", ["be", "was", "been", "being"], 2,
+         "بعد از have/has در حال کامل، شکل سوم فعل می‌آید."),
+        ("This book is ___ than that one.", ["interesting", "more interesting", "most interesting", "the interesting"], 1,
+         "برای صفت‌های بلندتر معمولاً از more استفاده می‌کنیم."),
+    ],
+}
+
+
+def learner_tools_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📖 دیکشنری فارسی ↔ انگلیسی", callback_data="language:dictionary")],
+        [InlineKeyboardButton(text="🌟 واژهٔ روز", callback_data="language:word")],
+        [InlineKeyboardButton(text="🧩 نکتهٔ گرامری", callback_data="language:grammar_tip")],
+        [InlineKeyboardButton(text="📊 کارنامهٔ بازی‌ها", callback_data="language:scores")],
+    ])
+
+
+def games_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🧠 بازی واژگان", callback_data="language:quiz:vocabulary")],
+        [InlineKeyboardButton(text="✍️ بازی گرامر", callback_data="language:quiz:grammar")],
+        [InlineKeyboardButton(text="📊 کارنامهٔ من", callback_data="language:scores")],
+    ])
+
+
+def _normalise(value: str) -> str:
+    return " ".join(value.strip().lower().replace("ي", "ی").replace("ك", "ک").split())
+
+
+def lookup_word(query: str) -> list[tuple[str, str, str, str]]:
+    needle = _normalise(query)
+    if not needle:
+        return []
+    exact = [row for row in WORDS if needle in {_normalise(row[0]), _normalise(row[1])}]
+    if exact:
+        return exact[:5]
+    return [row for row in WORDS if needle in _normalise(row[0]) or needle in _normalise(row[1])][:5]
+
+
+def word_of_day(today: date | None = None) -> tuple[str, str, str, str]:
+    day = today or date.today()
+    return WORDS[day.toordinal() % len(WORDS)]
+
+
+def _question_keyboard(options: list[str], index: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=option, callback_data=f"language:answer:{index}:{choice}")]
+        for choice, option in enumerate(options)
+    ])
+
+
+async def _show_question(target, state: FSMContext, quiz_code: str, index: int, score: int) -> None:
+    questions = QUIZZES[quiz_code]
+    question, options, _correct, _explanation = questions[index]
+    await state.update_data(quiz_code=quiz_code, quiz_index=index, quiz_score=score)
+    await target.answer(
+        f"سؤال {index + 1} از {len(questions)}\n\n{question}",
+        reply_markup=_question_keyboard(options, index),
+    )
+
+
+async def _finish_quiz(target, state: FSMContext, user_id: int, quiz_code: str, score: int) -> None:
+    total = len(QUIZZES[quiz_code])
+    async with SessionFactory() as session:
+        await session.execute(text(
+            "INSERT INTO language_game_attempts (telegram_id, game_code, score, total) "
+            "VALUES (:telegram_id, :game_code, :score, :total)"
+        ), {"telegram_id": user_id, "game_code": quiz_code, "score": score, "total": total})
+        await session.commit()
+    await state.clear()
+    percent = round(score * 100 / total)
+    await target.answer(
+        f"🏁 بازی تمام شد!\nامتیاز: {score} از {total} ({percent}٪)\n"
+        "برای تمرین بیشتر می‌توانی دوباره بازی کنی."
+    )
+
+
+@router.message(F.text == "🧠 ابزارهای زبان")
+async def open_learner_tools(message: Message) -> None:
+    await message.answer("ابزارهای یادگیری زبان:", reply_markup=learner_tools_keyboard())
+
+
+@router.message(F.text == "🎮 بازی و سرگرمی")
+async def open_games(message: Message) -> None:
+    await message.answer("یک بازی را انتخاب کن:", reply_markup=games_keyboard())
+
+
+@router.message(F.text == "📖 دیکشنری")
+async def dictionary_start(message: Message, state: FSMContext) -> None:
+    await state.set_state(LanguageToolStates.dictionary_query)
+    await message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست. برای خروج /cancel را بزن.")
+
+
+@router.callback_query(F.data == "language:dictionary")
+async def dictionary_from_menu(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(LanguageToolStates.dictionary_query)
+    if callback.message:
+        await callback.message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست. برای خروج /cancel را بزن.")
+    await callback.answer()
+
+
+@router.message(LanguageToolStates.dictionary_query)
+async def dictionary_lookup(message: Message, state: FSMContext) -> None:
+    query = (message.text or "").strip()
+    if query == "/cancel":
+        await state.clear()
+        await message.answer("جست‌وجوی دیکشنری لغو شد.")
+        return
+    matches = lookup_word(query)
+    if not matches:
+        await message.answer("این واژه در فرهنگ واژگان آفلاین آغازین پیدا نشد. املای دیگری را امتحان کن یا فعلاً از واژه‌های ساده‌تر استفاده کن.")
+        return
+    lines = []
+    for en, fa, example_en, example_fa in matches:
+        lines.append(f"🔹 {en} — {fa}\nمثال: {example_en}\nترجمه: {example_fa}")
+    await message.answer("\n\n".join(lines) + "\n\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
+
+
+@router.callback_query(F.data.startswith("language:"))
+async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
+    action = callback.data.split(":")
+    if action[1] == "word":
+        en, fa, example_en, example_fa = word_of_day()
+        if callback.message:
+            await callback.message.answer(
+                f"🌟 واژهٔ روز\n{en} — {fa}\nمثال: {example_en}\nترجمه: {example_fa}"
+            )
+        await callback.answer()
+        return
+    if action[1] == "grammar_tip":
+        tips = [
+            "حال ساده: برای عادت‌ها و واقعیت‌ها؛ برای he/she/it به فعل s/es اضافه کن.",
+            "Present perfect: have/has + past participle؛ برای تجربه و ارتباط گذشته با حال.",
+            "مقایسه: صفت کوتاه + er؛ صفت بلندتر با more؛ مثال: faster / more useful.",
+            "حروف اضافه: interested in، good at، afraid of را به‌صورت ترکیب یاد بگیر.",
+        ]
+        tip = tips[date.today().toordinal() % len(tips)]
+        if callback.message:
+            await callback.message.answer("🧩 نکتهٔ گرامری امروز\n" + tip)
+        await callback.answer()
+        return
+    if action[1] == "quiz" and len(action) == 3 and action[2] in QUIZZES:
+        await state.clear()
+        await state.set_state(None)
+        await state.update_data(quiz_code=action[2], quiz_index=0, quiz_score=0)
+        await _show_question(callback.message, state, action[2], 0, 0)
+        await callback.answer()
+        return
+    if action[1] == "scores":
+        async with SessionFactory() as session:
+            rows = (await session.execute(text(
+                "SELECT game_code, score, total, completed_at FROM language_game_attempts "
+                "WHERE telegram_id=:telegram_id ORDER BY completed_at DESC LIMIT 10"
+            ), {"telegram_id": callback.from_user.id})).all()
+        if callback.message:
+            if not rows:
+                await callback.message.answer("هنوز بازی تکمیل‌شده‌ای در کارنامه‌ات ثبت نشده است.")
+            else:
+                lines = ["📊 ۱۰ نتیجهٔ اخیر بازی‌ها"]
+                for code, score, total, completed in rows:
+                    label = "واژگان" if code == "vocabulary" else "گرامر"
+                    lines.append(f"{label}: {score}/{total} — {completed:%Y-%m-%d}")
+                await callback.message.answer("\n".join(lines))
+        await callback.answer()
+        return
+    await callback.answer("درخواست نامعتبر است.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("language:answer:"))
+async def quiz_answer(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    try:
+        _, _, index_raw, choice_raw = callback.data.split(":")
+        index, choice = int(index_raw), int(choice_raw)
+        quiz_code = data["quiz_code"]
+        current_index = int(data["quiz_index"])
+        score = int(data["quiz_score"])
+        questions = QUIZZES[quiz_code]
+        if index != current_index or not 0 <= choice < len(questions[index][1]):
+            raise ValueError
+    except (ValueError, KeyError, IndexError):
+        await callback.answer("این پاسخ دیگر فعال نیست؛ بازی را دوباره شروع کن.", show_alert=True)
+        return
+    question, options, correct, explanation = questions[index]
+    is_correct = choice == correct
+    score += int(is_correct)
+    if callback.message:
+        await callback.message.answer(
+            ("✅ پاسخ درست بود. " if is_correct else f"❌ پاسخ درست: {options[correct]}. ") + explanation
+        )
+    next_index = index + 1
+    if next_index >= len(questions):
+        await _finish_quiz(callback.message, state, callback.from_user.id, quiz_code, score)
+    else:
+        await _show_question(callback.message, state, quiz_code, next_index, score)
+    await callback.answer("ثبت شد")
+
+
+@router.message(F.text == "/cancel")
+async def cancel_language_flow(message: Message, state: FSMContext) -> None:
+    if await state.get_state() == LanguageToolStates.dictionary_query.state:
+        await state.clear()
+        await message.answer("عملیات لغو شد.")
