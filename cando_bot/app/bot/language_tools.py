@@ -95,6 +95,18 @@ QUIZZES = {
         ("This book is ___ than that one.", ["interesting", "more interesting", "most interesting", "the interesting"], 1,
          "برای صفت‌های بلندتر معمولاً از more استفاده می‌کنیم."),
     ],
+    "sentence": [
+        ("Choose the correct sentence.", ["She don't like tea.", "She doesn't like tea.", "She doesn't likes tea.", "She not like tea."], 1,
+         "با she در منفی حال ساده از doesn't + شکل ساده فعل استفاده می‌کنیم."),
+        ("Put the words in the correct order: usually / I / coffee / drink", ["Usually drink I coffee.", "I drink usually coffee.", "I usually drink coffee.", "Coffee usually I drink."], 2,
+         "قید تکرار معمولاً قبل از فعل اصلی می‌آید: I usually drink coffee."),
+        ("Choose the best sentence for a polite request.", ["Give me water.", "I want water now.", "Could I have some water, please?", "Water, quickly."], 2,
+         "Could I have…? یک درخواست مؤدبانه و طبیعی است."),
+        ("Complete: If it rains, we ___ at home.", ["stay", "stays", "stayed", "staying"], 0,
+         "در شرطی نوع اول، در جملهٔ if از حال ساده استفاده می‌کنیم."),
+        ("Choose the natural phrase.", ["make a decision", "do a decision", "take a decisioning", "create decision"], 0,
+         "ترکیب رایج make a decision است."),
+    ],
 }
 
 
@@ -103,6 +115,7 @@ def learner_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📖 دیکشنری فارسی ↔ انگلیسی", callback_data="language:dictionary")],
         [InlineKeyboardButton(text="🌟 واژهٔ روز", callback_data="language:word")],
         [InlineKeyboardButton(text="🧩 نکتهٔ گرامری", callback_data="language:grammar_tip")],
+        [InlineKeyboardButton(text="🗂 فلش‌کارت واژگان", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="📊 کارنامهٔ بازی‌ها", callback_data="language:scores")],
     ])
 
@@ -111,6 +124,8 @@ def games_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🧠 بازی واژگان", callback_data="language:quiz:vocabulary")],
         [InlineKeyboardButton(text="✍️ بازی گرامر", callback_data="language:quiz:grammar")],
+        [InlineKeyboardButton(text="🧱 ساخت جمله", callback_data="language:quiz:sentence")],
+        [InlineKeyboardButton(text="🗂 مرور فلش‌کارت", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="📊 کارنامهٔ من", callback_data="language:scores")],
     ])
 
