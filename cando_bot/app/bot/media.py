@@ -222,14 +222,14 @@ async def deactivate_media(message: Message) -> None:
         await message.answer("این عملیات فقط برای مدیران مجاز است.")
         return
     parts = (message.text or "").split()
-    if len(parts) != 2 or not parts[1].isdigit():
-        await message.answer("روش استفاده: /media_off شناسه_اتصال")
+    if len(parts) != 3 or parts[1] not in {"course", "product"} or not parts[2].isdigit():
+        await message.answer("روش استفاده: /media_off course|product شناسه_اتصال")
         return
+    table = "course_media_assets" if parts[1] == "course" else "product_media_assets"
     async with SessionFactory() as session:
-        result1 = await session.execute(text("UPDATE course_media_assets SET is_active=false WHERE id=:id"), {"id": int(parts[1])})
-        result2 = await session.execute(text("UPDATE product_media_assets SET is_active=false WHERE id=:id"), {"id": int(parts[1])})
+        result = await session.execute(text(f"UPDATE {table} SET is_active=false WHERE id=:id"), {"id": int(parts[2])})
         await session.commit()
-    if result1.rowcount or result2.rowcount:
+    if result.rowcount:
         await message.answer("اتصال رسانه غیرفعال شد؛ سابقه و فایل اصلی حذف نشد.")
     else:
         await message.answer("شناسه اتصال رسانه پیدا نشد.")
