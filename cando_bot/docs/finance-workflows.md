@@ -22,6 +22,7 @@ The learner creates an independent order with `/buy_pack <quantity>`. The order 
 - `/payment_decide <payment_id> verified` verifies a pending payment.
 - `/payment_decide <payment_id> rejected [reason]` rejects it.
 - Legacy aliases `/pack_payments` and `/pack_payment_decide` remain supported.
+- `/payment_refund <payment_id> [reason]` records a full refund after the money has actually been returned outside the bot. It is manager-only, accepts only a verified payment, locks the payment and invoice, and writes an audit record. It does not initiate or transfer money.
 
 Payment submission locks the invoice while checking the outstanding amount. Review serializes decisions on the invoice row and prevents verified totals from exceeding the invoice amount. Only verified payments reduce the outstanding balance; pending payments are shown separately.
 
