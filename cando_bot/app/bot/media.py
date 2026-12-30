@@ -121,10 +121,17 @@ async def receive_media_upload(message: Message, state: FSMContext) -> None:
                 "purpose": data["purpose"], "access": data["access"],
             })
             await session.commit()
-        await state.clear()
+        count = int(data.get("uploaded_count", 0)) + 1
+        await state.update_data(uploaded_count=count)
         await message.answer(
             f"رسانه با موفقیت ثبت شد. شناسه رسانه: {asset_id}\n"
-            f"نوع: {kind} | کاربرد: {data['purpose']} | دسترسی: {data['access']}"
+            f"نوع: {kind} | کاربرد: {data['purpose']} | دسترسی: {data['access']}\n"
+            f"تعداد ثبت‌شده در این نوبت: {count}\n"
+            "می‌توانید فایل بعدی را ارسال کنید یا ثبت را پایان دهید.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ اتمام ثبت فایل‌ها", callback_data="media:finish")],
+                [InlineKeyboardButton(text="لغو بارگذاری", callback_data="media:cancel")],
+            ]),
         )
     except Exception:
         logger.exception("Media asset save failed")
@@ -465,10 +472,34 @@ async def media_start_upload(callback: CallbackQuery, state: FSMContext) -> None
         await callback.answer("مورد انتخاب‌شده دیگر فعال نیست.", show_alert=True)
         return
     await state.set_state(MediaUploadStates.waiting_for_file)
-    await state.update_data(target=target, target_id=int(raw_id), purpose=purpose, access=access)
+    await state.update_data(target=target, target_id=int(raw_id), purpose=purpose, access=access, uploaded_count=0)
     if callback.message:
-        await callback.message.answer("حالا فایل عکس، ویدئو، صوت یا سند را بفرستید. عنوان و توضیح را در کپشن بنویسید. برای انصراف، دکمه لغو را بزنید.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو بارگذاری", callback_data="media:cancel")]]))
+        await callback.message.answer(
+            "فایل‌های آموزشی را یکی‌یکی ارسال کنید یا مستقیماً از کانال آموزشی به همین گفت‌وگو فوروارد کنید. "
+            "عکس، ویدئو، صوت و PDF/سند پشتیبانی می‌شود. کپشن هر فایل به‌عنوان توضیح ذخیره می‌شود. "
+            "پس از پایان، دکمه «اتمام ثبت فایل‌ها» را بزنید.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ اتمام ثبت فایل‌ها", callback_data="media:finish")],
+                [InlineKeyboardButton(text="لغو بارگذاری", callback_data="media:cancel")],
+            ]),
+        )
     await callback.answer()
+
+
+@router.callback_query(F.data == "media:finish", MediaUploadStates.waiting_for_file)
+async def media_finish_upload(callback: CallbackQuery, state: FSMContext) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    data = await state.get_data()
+    count = int(data.get("uploaded_count", 0))
+    await state.clear()
+    if callback.message:
+        await callback.message.answer(
+            f"ثبت دسته‌ای محتوا پایان یافت. تعداد فایل‌های ثبت‌شده: {count}",
+            reply_markup=media_admin_menu(),
+        )
+    await callback.answer("ثبت فایل‌ها پایان یافت")
 
 
 @router.callback_query(F.data == "media:cancel", MediaUploadStates.waiting_for_file)
