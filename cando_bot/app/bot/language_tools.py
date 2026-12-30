@@ -125,6 +125,7 @@ def games_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🧠 بازی واژگان", callback_data="language:quiz:vocabulary")],
         [InlineKeyboardButton(text="✍️ بازی گرامر", callback_data="language:quiz:grammar")],
         [InlineKeyboardButton(text="🧱 ساخت جمله", callback_data="language:quiz:sentence")],
+        [InlineKeyboardButton(text="🔥 چالش روز", callback_data="language:daily")],
         [InlineKeyboardButton(text="🗂 مرور فلش‌کارت", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="📊 کارنامهٔ من", callback_data="language:scores")],
     ])
@@ -243,6 +244,15 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "daily":
+        quiz_code = ("vocabulary", "grammar", "sentence")[date.today().toordinal() % 3]
+        await state.clear()
+        await state.update_data(quiz_code=quiz_code, quiz_index=0, quiz_score=0)
+        if callback.message:
+            await callback.message.answer("🔥 چالش امروز؛ پنج پرسش برای سنجش مهارتت!")
+            await _show_question(callback.message, state, quiz_code, 0, 0)
+        await callback.answer()
+        return
     if action[1] == "flashcards":
         await state.update_data(flashcard_index=0)
         await _show_flashcard(callback.message, state, 0)
