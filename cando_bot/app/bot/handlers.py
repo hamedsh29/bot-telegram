@@ -43,7 +43,12 @@ logger = logging.getLogger(__name__)
 
 
 class RegistrationStates(StatesGroup):
-    details = State()
+    full_name = State()
+    mobile = State()
+    birth_date = State()
+    national_code = State()
+    guardian_name = State()
+    father_mobile = State()
 
 
 class StudentSearchStates(StatesGroup):
@@ -710,154 +715,211 @@ async def support(message: Message) -> None:
     await message.answer("درخواست شما برای پیگیری به واحد پشتیبانی ارجاع می‌شود. راه ارتباطی رسمی را مدیر سامانه تنظیم می‌کند.")
 
 
+def _registration_prompt(text: str, *, skip: bool = False) -> InlineKeyboardMarkup:
+    rows = []
+    if skip:
+        rows.append([InlineKeyboardButton(text="⏭ رد کردن این مرحله", callback_data="registration:skip")])
+    rows.append([InlineKeyboardButton(text="❌ لغو ثبت‌نام", callback_data="registration:cancel")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _registration_ask(message: Message, state: FSMContext, field: str) -> None:
+    prompts = {
+        "full_name": ("لطفاً نام و نام خانوادگی زبان‌آموز را وارد کنید.", RegistrationStates.full_name, False),
+        "mobile": ("شماره همراه زبان‌آموز را وارد کنید.", RegistrationStates.mobile, False),
+        "birth_date": ("تاریخ تولد را وارد کنید. نمونه: ۱۳۷۴/۰۵/۲۹ یا 1995-08-20", RegistrationStates.birth_date, False),
+        "national_code": ("کد ملی را وارد کنید؛ اگر فعلاً نمی‌خواهید ثبت کنید، «رد کردن» را بزنید.", RegistrationStates.national_code, True),
+        "guardian_name": ("نام پدر یا سرپرست را وارد کنید؛ در صورت تمایل می‌توانید رد کنید.", RegistrationStates.guardian_name, True),
+        "father_mobile": ("شماره همراه پدر یا سرپرست را وارد کنید؛ در صورت تمایل می‌توانید رد کنید.", RegistrationStates.father_mobile, True),
+    }
+    prompt, next_state, optional = prompts[field]
+    await state.set_state(next_state)
+    await message.answer(prompt, reply_markup=_registration_prompt(prompt, skip=optional))
+
+
 @router.message(F.text == "📝 ثبت‌نام")
 async def registration_start(message: Message, state: FSMContext) -> None:
-    async with SessionFactory() as session:
-        offerings, total = await get_course_offerings(session, page=1, page_size=10)
-    if not total:
-        await message.answer("در حال حاضر دوره فعالی برای ثبت‌نام وجود ندارد. لطفاً با پشتیبانی تماس بگیرید.")
+    if not await membership_ok(message.bot, message.from_user.id):
+        await message.answer("برای شروع ثبت‌نام ابتدا عضویت کانال کندو را تأیید کنید.",
+                             reply_markup=channel_keyboard(settings.required_channel_url or None))
         return
     await state.clear()
+    await state.update_data(registration_started=True)
     await message.answer(
-        "برای شروع ثبت‌نام، دوره یا سطح موردنظر را انتخاب کنید:",
-        reply_markup=registration_courses_keyboard(offerings, page=1, total=total),
+        "فرایند تشکیل پرونده آغاز شد. اطلاعات را مرحله‌به‌مرحله دریافت می‌کنیم؛ "
+        "در این مرحله هنوز دوره‌ای انتخاب نمی‌شود. ابتدا اطلاعات هویتی و سپس تعیین سطح انجام خواهد شد."
     )
+    await _registration_ask(message, state, "full_name")
 
 
-@router.callback_query(F.data.startswith("register_page:"))
-async def registration_course_page(callback: CallbackQuery) -> None:
-    action = callback.data.split(":", 1)[1]
-    if action == "noop":
-        await callback.answer()
-        return
-    try:
-        page = max(1, int(action))
-    except ValueError:
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
-        return
-    async with SessionFactory() as session:
-        offerings, total = await get_course_offerings(session, page=page, page_size=10)
+@router.callback_query(F.data == "registration:cancel")
+async def registration_cancel(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     if callback.message:
-        await callback.message.edit_reply_markup(
-            reply_markup=registration_courses_keyboard(offerings, page=page, total=total)
-        )
+        await callback.message.answer("فرایند ثبت‌نام لغو شد. هر زمان خواستید از منوی اصلی دوباره شروع کنید.")
+    await callback.answer("ثبت‌نام لغو شد")
+
+
+@router.callback_query(F.data == "registration:skip")
+async def registration_skip(callback: CallbackQuery, state: FSMContext) -> None:
+    current = await state.get_state()
+    next_fields = {
+        RegistrationStates.national_code.state: "guardian_name",
+        RegistrationStates.guardian_name.state: "father_mobile",
+    }
+    next_field = next_fields.get(current)
+    if not next_field:
+        await callback.answer("این مرحله قابل رد کردن نیست.", show_alert=True)
+        return
+    if callback.message:
+        await _registration_ask(callback.message, state, next_field)
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("register_course:"))
-async def registration_choose_course(callback: CallbackQuery, state: FSMContext) -> None:
-    if not await membership_ok(callback.bot, callback.from_user.id):
-        await callback.answer("برای ادامه، ابتدا عضویت کانال کندو را تأیید کنید.", show_alert=True)
-        return
-    try:
-        course_id = int(callback.data.split(":", 1)[1])
-    except (ValueError, IndexError):
-        await callback.answer("دوره انتخاب‌شده معتبر نیست.", show_alert=True)
-        return
-    async with SessionFactory() as session:
-        course = await session.scalar(
-            select(CourseOffering).where(
-                CourseOffering.id == course_id, CourseOffering.is_active.is_(True)
-            )
-        )
-    if course is None:
-        await callback.answer("این دوره دیگر فعال نیست. فهرست را دوباره باز کنید.", show_alert=True)
-        return
-    await state.clear()
-    await state.update_data(course_id=course_id)
-    await state.set_state(RegistrationStates.details)
-    if callback.message:
-        await callback.message.answer(f"دوره انتخاب‌شده: {course.title}")
-        await send_course_preview(callback.bot, callback.message.chat.id, course_id)
-        await callback.message.answer(
-            "لطفاً اطلاعات را در یک پیام و با این قالب ارسال کنید:\n"
-            "نام و نام خانوادگی | شماره همراه | کد ملی (اختیاری)\n\n"
-            "نمونه: علی رضایی | 09123456789 | 1234567890\n"
-            "اگر کد ملی نمی‌خواهید وارد کنید، فقط نام و شماره همراه را بفرستید."
-        )
-    await callback.answer("دوره انتخاب شد")
+def _registration_digits(value: str) -> str:
+    return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).strip()
 
 
-@router.message(RegistrationStates.details, F.text)
-async def registration_submit(message: Message, state: FSMContext) -> None:
-    try:
-        details = parse_registration_details(message.text or "")
-    except ValueError as exc:
-        await message.answer(f"اطلاعات کامل یا معتبر نیست: {exc}\nلطفاً دوباره طبق نمونه ارسال کنید.")
+@router.message(RegistrationStates.full_name, F.text)
+async def registration_name(message: Message, state: FSMContext) -> None:
+    value = " ".join((message.text or "").split())
+    if len(value) < 3 or len(value) > 250:
+        await message.answer("نام و نام خانوادگی معتبر نیست. لطفاً نام کامل را دوباره وارد کنید.")
         return
+    await state.update_data(full_name=value)
+    await _registration_ask(message, state, "mobile")
 
-    state_data = await state.get_data()
-    course_id = state_data.get("course_id")
+
+@router.message(RegistrationStates.mobile, F.text)
+async def registration_mobile(message: Message, state: FSMContext) -> None:
+    value = _registration_digits(message.text or "").replace(" ", "").replace("-", "")
+    if value.startswith("+98"):
+        value = "0" + value[3:]
+    if len(value) != 11 or not value.startswith("09") or not value.isdigit():
+        await message.answer("شماره همراه معتبر نیست. شماره را با ۰۹ و به‌صورت ۱۱ رقمی وارد کنید.")
+        return
+    await state.update_data(mobile=value)
+    await _registration_ask(message, state, "birth_date")
+
+
+@router.message(RegistrationStates.birth_date, F.text)
+async def registration_birth_date(message: Message, state: FSMContext) -> None:
+    value = _registration_digits(message.text or "").strip().replace("-", "/")
+    parts = value.split("/")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts) or not (len(parts[0]) == 4 and len(parts[1]) in (1, 2) and len(parts[2]) in (1, 2)):
+        await message.answer("تاریخ را به شکل سال/ماه/روز وارد کنید؛ نمونه: ۱۳۷۴/۰۵/۲۹")
+        return
+    if not (1 <= int(parts[1]) <= 12 and 1 <= int(parts[2]) <= 31):
+        await message.answer("ماه یا روز واردشده معتبر نیست. تاریخ را دوباره وارد کنید.")
+        return
+    value = f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
+    await state.update_data(birth_date=value)
+    await _registration_ask(message, state, "national_code")
+
+
+@router.message(RegistrationStates.national_code, F.text)
+async def registration_national_code(message: Message, state: FSMContext) -> None:
+    value = _registration_digits(message.text or "").replace(" ", "").replace("-", "")
+    if value.lower() in {"رد", "ندارم", "skip"}:
+        value = ""
+    if value and (len(value) != 10 or not value.isdigit()):
+        await message.answer("کد ملی باید ۱۰ رقم باشد یا گزینهٔ رد کردن را انتخاب کنید.")
+        return
+    await state.update_data(national_code=value or None)
+    await _registration_ask(message, state, "guardian_name")
+
+
+@router.message(RegistrationStates.guardian_name, F.text)
+async def registration_guardian_name(message: Message, state: FSMContext) -> None:
+    value = " ".join((message.text or "").split())
+    if value.lower() in {"رد", "ندارم", "skip"}:
+        value = ""
+    if value and len(value) > 250:
+        await message.answer("نام واردشده بیش از حد طولانی است. دوباره وارد کنید یا رد کنید.")
+        return
+    await state.update_data(guardian_name=value or None)
+    await _registration_ask(message, state, "father_mobile")
+
+
+@router.message(RegistrationStates.father_mobile, F.text)
+async def registration_father_mobile(message: Message, state: FSMContext) -> None:
+    value = _registration_digits(message.text or "").replace(" ", "").replace("-", "")
+    if value.lower() in {"رد", "ندارم", "skip"}:
+        value = ""
+    if value and (len(value) != 11 or not value.startswith("09") or not value.isdigit()):
+        await message.answer("شماره همراه سرپرست باید ۱۱ رقم و با ۰۹ شروع شود یا این مرحله را رد کنید.")
+        return
+    await state.update_data(father_mobile=value or None)
+    data = await state.get_data()
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
-        course = await session.scalar(
-            select(CourseOffering).where(
-                CourseOffering.id == course_id, CourseOffering.is_active.is_(True)
-            )
-        ) if course_id else None
         if user is None or user.status != "active":
-            await message.answer("حساب کاربری شما فعال نیست. لطفاً ابتدا /start را اجرا کنید.")
+            await message.answer("حساب کاربری فعال پیدا نشد. ابتدا /start را اجرا کنید.")
             await state.clear()
             return
-        if course is None:
-            await message.answer("دوره انتخاب‌شده دیگر در دسترس نیست. ثبت‌نام را از ابتدا آغاز کنید.")
-            await state.clear()
-            return
-
-        profile = await session.scalar(
-            select(StudentProfile).where(StudentProfile.user_id == user.id)
-        )
+        profile = await session.scalar(select(StudentProfile).where(StudentProfile.user_id == user.id))
         if profile is None:
-            profile = StudentProfile(user_id=user.id, **details)
+            profile = StudentProfile(
+                user_id=user.id,
+                full_name=data["full_name"],
+                mobile=data["mobile"],
+                birth_date=data.get("birth_date"),
+                national_code=data.get("national_code"),
+                guardian_name=data.get("guardian_name"),
+                father_mobile=data.get("father_mobile"),
+            )
             session.add(profile)
-            await session.flush()
         else:
-            profile.full_name = details["full_name"]
-            profile.mobile = details["mobile"]
-            if details["national_code"]:
-                profile.national_code = details["national_code"]
-
-        existing = await session.scalar(
-            select(Enrollment).where(
-                Enrollment.student_id == profile.id,
-                Enrollment.course_offering_id == course.id,
-                Enrollment.status.in_(["pending", "confirmed", "completed"]),
-            )
-        )
-        if existing:
-            await message.answer(
-                f"برای شما پیش‌تر درخواست فعال یا ثبت‌نامی در دوره «{course.title}» ثبت شده است. "
-                "برای پیگیری با پشتیبانی تماس بگیرید."
-            )
-            await state.clear()
-            return
-
-        enrollment = Enrollment(
-            student_id=profile.id, course_offering_id=course.id, status="pending"
-        )
-        session.add(enrollment)
+            profile.full_name = data["full_name"]
+            profile.mobile = data["mobile"]
+            profile.birth_date = data.get("birth_date") or profile.birth_date
+            if data.get("national_code"):
+                profile.national_code = data["national_code"]
+            profile.guardian_name = data.get("guardian_name") or profile.guardian_name
+            profile.father_mobile = data.get("father_mobile") or profile.father_mobile
         await session.commit()
-        enrollment_id = enrollment.id
-
+        profile_id = profile.id
+        try:
+            placement = await request_placement_test(session, profile_id)
+            placement_id = placement.id
+            placement_exists = False
+        except ValueError:
+            placement_id = None
+            placement_exists = True
     await state.clear()
-    await message.answer(
-        "درخواست ثبت‌نام شما با موفقیت ثبت شد.\n"
-        f"شماره پیگیری: {enrollment_id}\n"
-        f"دوره: {course.title}\n"
-        f"شهریه اعلام‌شده: {_format_irr(course.price_irr) if course.price_irr else 'نیازمند استعلام'}\n"
-        "وضعیت: در انتظار بررسی و تأیید واحد آموزش\n"
-        "ثبت درخواست به‌معنای قطعی‌شدن ثبت‌نام یا پرداخت شهریه نیست."
+    summary = (
+        "پروندهٔ شما ثبت شد.
+"
+        f"نام: {data['full_name']}
+"
+        f"همراه: {data['mobile']}
+"
+        f"تاریخ تولد: {data.get('birth_date') or 'ثبت نشده'}
+"
+        f"کد ملی: {'ثبت شد' if data.get('national_code') else 'ثبت نشده'}
+"
+        f"سرپرست: {data.get('guardian_name') or 'ثبت نشده'}
+"
+        f"همراه سرپرست: {data.get('father_mobile') or 'ثبت نشده'}
+
+"
     )
+    if placement_exists:
+        summary += "درخواست تعیین سطح فعال قبلی شما موجود است و برای پیگیری به واحد آموزش ارجاع شده است."
+    else:
+        summary += f"درخواست تعیین سطح شما ثبت شد. شماره پیگیری: {placement_id}
+پس از ثبت نتیجه، دوره‌های متناسب با سطح شما نمایش داده می‌شوند."
+    await message.answer(summary)
 
 
-
-
-@router.message(RegistrationStates.details)
+@router.message(RegistrationStates.full_name)
+@router.message(RegistrationStates.mobile)
+@router.message(RegistrationStates.birth_date)
+@router.message(RegistrationStates.national_code)
+@router.message(RegistrationStates.guardian_name)
+@router.message(RegistrationStates.father_mobile)
 async def registration_non_text(message: Message) -> None:
-    await message.answer(
-        "لطفاً اطلاعات ثبت‌نام را به‌صورت متن و با قالب «نام و نام خانوادگی | شماره همراه | کد ملی اختیاری» ارسال کنید. "
-        "برای خروج، دستور /cancel را بفرستید."
-    )
+    await message.answer("لطفاً پاسخ این مرحله را به‌صورت متن ارسال کنید. برای لغو، دکمهٔ «لغو ثبت‌نام» را بزنید.")
 
 
 @router.message(Command("cancel"))
