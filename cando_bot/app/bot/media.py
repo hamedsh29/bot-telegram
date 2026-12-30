@@ -604,7 +604,7 @@ async def media_product_preview_callback(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-@router.callback_query(F.data == "learner:my_learning")
+@router.callback_query(F.data.in_({"learner:my_learning", "main_menu:learning"}))
 async def learner_my_learning_menu(callback: CallbackQuery) -> None:
     if callback.message:
         await my_learning(callback.message)
