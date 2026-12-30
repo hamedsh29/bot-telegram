@@ -359,14 +359,14 @@ async def open_games(message: Message) -> None:
 @router.message(F.text == "📖 دیکشنری")
 async def dictionary_start(message: Message, state: FSMContext) -> None:
     await state.set_state(LanguageToolStates.dictionary_query)
-    await message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست. برای خروج /cancel را بزن.")
+    await message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو جست‌وجو", callback_data="language:cancel")]]))
 
 
 @router.callback_query(F.data == "language:dictionary")
 async def dictionary_from_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(LanguageToolStates.dictionary_query)
     if callback.message:
-        await callback.message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست. برای خروج /cancel را بزن.")
+        await callback.message.answer("واژه یا عبارت انگلیسی/فارسی را بفرست.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو جست‌وجو", callback_data="language:cancel")]]))
     await callback.answer()
 
 
