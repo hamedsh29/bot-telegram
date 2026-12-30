@@ -193,3 +193,22 @@ def test_payment_submission_audits_real_payment_id_and_blocks_duplicate_tracking
     assert 'entity_id=str(payment.id)' in source
     assert 'duplicate_tracking' in source
     assert 'این کد رهگیری قبلاً برای همین فاکتور ثبت شده است' in source
+
+
+def test_refund_service_is_admin_only_full_refund_and_audited():
+    source = inspect.getsource(product_orders.record_payment_refund)
+    assert "actor is None or not actor.is_admin" in source
+    assert "PaymentStatus.VERIFIED.value" in source
+    assert "PaymentStatus.REFUNDED.value" in source
+    assert 'action="manual_payment_refunded"' in source
+    assert 'entity_id=str(payment.id)' in source
+    assert 'refund_scope' in source
+    assert "انتقال وجه خارج از بات انجام می‌شود" in source
+
+
+def test_refund_command_is_admin_scoped_and_explicit_about_external_transfer():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("payment_refund")' in source
+    assert "record_payment_refund(" in source
+    assert "انتقال وجه توسط بات انجام نشده است" in source
