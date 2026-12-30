@@ -1525,14 +1525,135 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
             if not courses:
                 await callback.message.answer("هنوز دوره‌ای به حساب شما اختصاص داده نشده است. با مدیر کندو هماهنگ کنید.")
             else:
+                buttons = [[InlineKeyboardButton(text=f"👥 فهرست {course.title[:38]}", callback_data=f"teacher_roster:{course.id}")] for course in courses[:40]]
                 lines = ["📚 دوره‌های اختصاص‌یافته به شما:"]
                 lines.extend(f"#{course.id} | {course.title}" for course in courses)
-                lines.append("برای ثبت گزارش از شناسه یکی از همین دوره‌ها استفاده کنید.")
-                await callback.message.answer("\n".join(lines))
+                await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        elif action == "attendance":
+            async with SessionFactory() as session:
+                courses = await list_teacher_courses(session, user.id)
+            if not courses:
+                await callback.message.answer("هنوز دوره‌ای به حساب شما اختصاص داده نشده است.")
+            else:
+                buttons = [[InlineKeyboardButton(text=f"📅 {course.title[:42]}", callback_data=f"teacher_att_course:{course.id}")] for course in courses[:40]]
+                await callback.message.answer("برای ثبت حضور و غیاب، کلاس را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("teacher_roster:"))
+async def teacher_course_roster(callback: CallbackQuery) -> None:
+    async with SessionFactory() as session:
+        teacher = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if teacher is None or not teacher.is_teacher:
+            await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+            return
+        try:
+            course_id = int(callback.data.split(":", 1)[1])
+            courses = await list_teacher_courses(session, teacher.id)
+            if course_id not in {course.id for course in courses}:
+                raise PermissionError("این کلاس به شما اختصاص داده نشده است.")
+            report = await get_course_attendance_report(session, course_id)
+        except (ValueError, LookupError, PermissionError) as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+    lines = [f"👥 فهرست زبان‌آموزان | {report['course_title']}", f"تعداد ثبت‌نام فعال: {report['enrollment_count']}", ""]
+    lines.extend(f"{i}. {student['full_name']} | {student['mobile']} | ثبت حضور: {student['recorded_sessions']} جلسه" for i, student in enumerate(report["students"], 1))
+    body = "\n".join(lines)
+    for start in range(0, len(body), 3800):
+        if callback.message:
+            await callback.message.answer(body[start:start + 3800])
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("teacher_att_course:"))
+async def teacher_attendance_course(callback: CallbackQuery) -> None:
+    async with SessionFactory() as session:
+        teacher = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if teacher is None or not teacher.is_teacher:
+            await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+            return
+        try:
+            course_id = int(callback.data.split(":", 1)[1])
+            courses = await list_teacher_courses(session, teacher.id)
+            course = next((item for item in courses if item.id == course_id), None)
+            if course is None:
+                raise PermissionError("این کلاس به شما اختصاص داده نشده است.")
+        except (ValueError, PermissionError) as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+        count = max(1, min(int(course.sessions or 1), 60))
+        buttons = [[InlineKeyboardButton(text=f"جلسه {n}", callback_data=f"teacher_att_session:{course_id}:{n}") for n in range(start, min(start + 4, count + 1))] for start in range(1, count + 1, 4)]
+    if callback.message:
+        await callback.message.answer(f"کلاس: {course.title}\nشماره جلسه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("teacher_att_session:"))
+async def teacher_attendance_session(callback: CallbackQuery) -> None:
+    try:
+        _, _, course_raw, session_raw = callback.data.split(":")
+        course_id, session_no = int(course_raw), int(session_raw)
+    except (ValueError, TypeError):
+        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        return
+    async with SessionFactory() as session:
+        teacher = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if teacher is None or not teacher.is_teacher:
+            await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+            return
+        courses = await list_teacher_courses(session, teacher.id)
+        course = next((item for item in courses if item.id == course_id), None)
+        if course is None or session_no < 1 or (course.sessions and session_no > course.sessions):
+            await callback.answer("کلاس یا شماره جلسه معتبر نیست.", show_alert=True)
+            return
+        report = await get_course_attendance_report(session, course_id)
+    if not report["students"]:
+        await callback.answer("برای این کلاس زبان‌آموز ثبت‌نام‌شده‌ای وجود ندارد.", show_alert=True)
+        return
+    buttons = []
+    for student in report["students"][:45]:
+        label = student["full_name"][:24]
+        buttons.append([
+            InlineKeyboardButton(text=f"✅ {label}", callback_data=f"teacher_att_mark:{student['enrollment_id']}:{session_no}:1"),
+            InlineKeyboardButton(text=f"❌ {label}", callback_data=f"teacher_att_mark:{student['enrollment_id']}:{session_no}:0"),
+        ])
+    if len(report["students"]) > 45:
+        buttons.append([InlineKeyboardButton(text="فهرست بیش از ۴۵ نفر؛ از مدیر بخواهید کلاس را تقسیم کند", callback_data="teacher_att_noop")])
+    if callback.message:
+        await callback.message.answer(f"ثبت حضور و غیاب جلسه {session_no} | {report['course_title']}\nبرای هر زبان‌آموز حاضر یا غایب را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("teacher_att_mark:"))
+async def teacher_attendance_mark(callback: CallbackQuery) -> None:
+    try:
+        _, _, enrollment_raw, session_raw, status_raw = callback.data.split(":")
+        enrollment_id, session_no, attended = int(enrollment_raw), int(session_raw), status_raw == "1"
+    except (ValueError, TypeError):
+        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        return
+    async with SessionFactory() as session:
+        teacher = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if teacher is None or not teacher.is_teacher:
+            await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+            return
+        try:
+            record, previous = await mark_attendance(session, enrollment_id, session_no, attended, teacher.id)
+        except (ValueError, LookupError, PermissionError) as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+    label = "حاضر" if attended else "غایب"
+    if callback.message:
+        await callback.message.answer(f"وضعیت زبان‌آموز برای جلسه {session_no} ثبت شد: {label}.")
+    await callback.answer("ثبت شد")
+
+
+@router.callback_query(F.data == "teacher_att_noop")
+async def teacher_attendance_noop(callback: CallbackQuery) -> None:
+    await callback.answer("برای کلاس‌های بزرگ، تقسیم فهرست در نسخه بعدی اضافه می‌شود.", show_alert=True)
 
 
 @router.message(Command("support"))
