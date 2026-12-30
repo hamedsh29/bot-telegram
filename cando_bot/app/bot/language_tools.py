@@ -394,6 +394,12 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.answer("تمرین لغو شد.")
+        await callback.answer()
+        return
     if action[1] == "scenarios":
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=item["title"], callback_data=f"language:scenario:{key}")]
@@ -408,8 +414,9 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
         await state.set_state(LanguageToolStates.scenario_reply)
         await state.update_data(scenario_code=key, scenario_index=0)
         prompt, _keywords, _hint = SCENARIOS[key]["turns"][0]
+        cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
         if callback.message:
-            await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\\nطرف مقابل: {prompt}\\n\\nپاسخت را به انگلیسی بنویس.")
+            await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\\nطرف مقابل: {prompt}\\n\\nپاسخت را به انگلیسی بنویس.", reply_markup=cancel_keyboard)
         await callback.answer()
         return
     if action[1] == "reading" or action[1] == "reading_next":
@@ -452,8 +459,9 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     if action[1] == "writing":
         prompt = WRITING_PROMPTS[date.today().toordinal() % len(WRITING_PROMPTS)]
         await state.set_state(LanguageToolStates.writing_input)
+        cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
         if callback.message:
-            await callback.message.answer("✍️ موضوع نوشتن امروز:\\n" + prompt + "\\n\\nمتنت را به انگلیسی بفرست. بررسی اولیه به‌صورت آفلاین انجام می‌شود.")
+            await callback.message.answer("✍️ موضوع نوشتن امروز:\\n" + prompt + "\\n\\nمتنت را به انگلیسی بفرست. بررسی اولیه به‌صورت آفلاین انجام می‌شود.", reply_markup=cancel_keyboard)
         await callback.answer()
         return
     if action[1] == "phrases":
@@ -596,6 +604,10 @@ async def quiz_answer(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(LanguageToolStates.scenario_reply)
 async def scenario_reply(message: Message, state: FSMContext) -> None:
+    if (message.text or "").strip() == "/cancel":
+        await state.clear()
+        await message.answer("تمرین مکالمه لغو شد.")
+        return
     data = await state.get_data()
     key = data.get("scenario_code")
     index = int(data.get("scenario_index", 0))
@@ -619,6 +631,10 @@ async def scenario_reply(message: Message, state: FSMContext) -> None:
 @router.message(LanguageToolStates.writing_input)
 async def writing_input(message: Message, state: FSMContext) -> None:
     value = message.text or ""
+    if value.strip() == "/cancel":
+        await state.clear()
+        await message.answer("تمرین نوشتن لغو شد.")
+        return
     if len(value.strip()) < 2:
         await message.answer("لطفاً متن انگلیسی‌ات را بفرست.")
         return
