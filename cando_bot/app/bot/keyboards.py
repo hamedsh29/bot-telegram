@@ -124,8 +124,9 @@ def admin_dashboard_keyboard() -> InlineKeyboardMarkup:
 
 def teacher_dashboard_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📚 دوره‌ها و فهرست زبان‌آموزان", callback_data="teacher_dashboard:courses")],
+        [InlineKeyboardButton(text="📅 ثبت حضور و غیاب کلاس", callback_data="teacher_dashboard:attendance")],
         [InlineKeyboardButton(text="📝 ثبت گزارش هفتگی", callback_data="teacher_dashboard:report")],
-        [InlineKeyboardButton(text="📚 دوره‌ها و راهنمای گزارش", callback_data="teacher_dashboard:courses")],
     ])
 
 
