@@ -118,11 +118,11 @@ async def independent_products(message: Message) -> None:
         await message.answer("در حال حاضر محصول مستقلی برای فروش فعال نیست.")
         return
     lines = ["محصولات مستقل کندو:"]
+    buttons = []
     for item in products:
-        lines.append(f"• {item.title}\n{item.description or ''}" + ("\nخرید: /buy_pack [تعداد]" if item.code == "CandoPack" else "") + f"\nرسانه و نمونه: /product_media {item.id}")
-    await message.answer("\n\n".join(lines))
-    for item in products:
-        await send_product_cover(message.bot, message.chat.id, item.id)
+        lines.append(f"• {item.title}\n{item.description or ''}")
+        buttons.append([InlineKeyboardButton(text=f"🎬 مشاهده نمونه {item.title[:30]}", callback_data=f"media:product_preview:{item.id}")])
+    await message.answer("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 def _format_irr(amount: int) -> str:
@@ -373,6 +373,8 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             lines.extend(f"دوره #{course.id}: {course.title} — /attendance_report {course.id}" for course in courses)
             lines.append("ثبت دستی حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
             await message.answer("\n".join(lines))
+    elif action == "home":
+        await message.answer("🛠 داشبورد مدیریت کندو", reply_markup=admin_dashboard_keyboard())
     else:
         await callback.answer("گزینه ناشناخته است.", show_alert=True)
         return
@@ -652,6 +654,7 @@ async def _send_courses(target, page: int = 1) -> None:
         await target.answer("هنوز دوره فعالی در کاتالوگ دوره‌ها ثبت نشده است. لطفاً بعداً مراجعه کنید.")
         return
     lines = [f"📚 دوره‌ها و سطوح آموزشی کندو | صفحه {page}", ""]
+    preview_rows = []
     for item in offerings:
         lines.append(f"• {item.title}")
         if item.course_code:
@@ -661,7 +664,11 @@ async def _send_courses(target, page: int = 1) -> None:
         if item.prerequisite_text:
             lines.append(f"  پیش‌نیاز: {item.prerequisite_text}")
         lines.append("")
-    await target.answer("\n".join(lines).strip(), reply_markup=course_pagination_keyboard(page, total))
+        preview_rows.append([InlineKeyboardButton(text=f"🎧 نمونه‌های {item.title[:35]}", callback_data=f"media:course_preview:{item.id}")])
+    page_keyboard = course_pagination_keyboard(page, total)
+    if page_keyboard:
+        preview_rows.extend(page_keyboard.inline_keyboard)
+    await target.answer("\n".join(lines).strip(), reply_markup=InlineKeyboardMarkup(inline_keyboard=preview_rows))
 
 
 @router.message(F.text == "📚 مشاهده دوره‌ها")
