@@ -1,18 +1,23 @@
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
-def main_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
+def main_menu(is_admin: bool = False) -> InlineKeyboardMarkup:
     rows = [
-        [KeyboardButton(text="📚 مشاهده دوره‌ها"), KeyboardButton(text="🛍 محصولات مستقل")],
-        [KeyboardButton(text="📝 ثبت‌نام"), KeyboardButton(text="🎯 تعیین سطح")],
-        [KeyboardButton(text="🎓 دوره‌های پیشنهادی من")],
-        [KeyboardButton(text="💳 وضعیت مالی"), KeyboardButton(text="🎧 محتوای آموزشی من")],
-        [KeyboardButton(text="🧠 ابزارهای زبان"), KeyboardButton(text="🎮 بازی و سرگرمی")],
-        [KeyboardButton(text="ℹ️ درباره کندو"), KeyboardButton(text="☎️ ارتباط با پشتیبانی")],
+        [InlineKeyboardButton(text="📚 مشاهده دوره‌ها", callback_data="main_menu:courses"),
+         InlineKeyboardButton(text="🛍 محصولات مستقل", callback_data="main_menu:products")],
+        [InlineKeyboardButton(text="📝 ثبت‌نام", callback_data="main_menu:registration"),
+         InlineKeyboardButton(text="🎯 تعیین سطح", callback_data="main_menu:placement")],
+        [InlineKeyboardButton(text="🎓 دوره‌های پیشنهادی من", callback_data="main_menu:recommended")],
+        [InlineKeyboardButton(text="💳 وضعیت مالی", callback_data="main_menu:finance"),
+         InlineKeyboardButton(text="🎧 محتوای آموزشی من", callback_data="main_menu:learning")],
+        [InlineKeyboardButton(text="🧠 ابزارهای زبان", callback_data="main_menu:language"),
+         InlineKeyboardButton(text="🎮 بازی و سرگرمی", callback_data="main_menu:games")],
+        [InlineKeyboardButton(text="ℹ️ درباره کندو", callback_data="main_menu:about"),
+         InlineKeyboardButton(text="☎️ ارتباط با پشتیبانی", callback_data="main_menu:support")],
     ]
     if is_admin:
-        rows.append([KeyboardButton(text="🛠 منوی مدیریت")])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+        rows.append([InlineKeyboardButton(text="🛠 منوی مدیریت", callback_data="main_menu:admin")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def channel_keyboard(url: str | None = None) -> InlineKeyboardMarkup:
