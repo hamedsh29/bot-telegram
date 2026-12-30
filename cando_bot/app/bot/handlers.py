@@ -1528,7 +1528,8 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
                 buttons = [[InlineKeyboardButton(text=f"👥 فهرست {course.title[:38]}", callback_data=f"teacher_roster:{course.id}")] for course in courses[:40]]
                 lines = ["📚 دوره‌های اختصاص‌یافته به شما:"]
                 lines.extend(f"#{course.id} | {course.title}" for course in courses)
-                await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+                await callback.message.answer("\n".join(lines))
+                await callback.message.answer("برای مشاهدهٔ فهرست زبان‌آموزان، کلاس را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         elif action == "attendance":
             async with SessionFactory() as session:
                 courses = await list_teacher_courses(session, user.id)
