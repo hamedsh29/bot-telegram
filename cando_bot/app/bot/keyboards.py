@@ -117,6 +117,7 @@ def admin_dashboard_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="📅 گزارش حضور و غیاب", callback_data="admin_dashboard:attendance"),
         ],
         [InlineKeyboardButton(text="📣 ارسال پیام همگانی و کانال‌ها", callback_data="admin_dashboard:broadcast")],
+        [InlineKeyboardButton(text="🎬 مدیریت رسانه و محتوای آموزشی", callback_data="admin_dashboard:media")],
     ])
 
 
