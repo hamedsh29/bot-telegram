@@ -1,0 +1,53 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.bot.media import _extract_media, _send_asset
+
+
+def test_extracts_largest_photo_variant():
+    small = SimpleNamespace(file_id="small", file_unique_id="u1", file_size=10)
+    large = SimpleNamespace(file_id="large", file_unique_id="u2", file_size=20)
+    message = SimpleNamespace(photo=[small, large], video=None, audio=None, document=None, voice=None, video_note=None)
+    assert _extract_media(message) == ("photo", "large", "u2", None, 20, None)
+
+
+def test_extracts_video_metadata():
+    video = SimpleNamespace(
+        file_id="video-id", file_unique_id="video-unique", mime_type="video/mp4",
+        file_size=500, duration=12,
+    )
+    message = SimpleNamespace(photo=[], video=video, audio=None, document=None, voice=None, video_note=None)
+    assert _extract_media(message) == (
+        "video", "video-id", "video-unique", "video/mp4", 500, 12
+    )
+
+
+def test_rejects_message_without_supported_media():
+    message = SimpleNamespace(photo=[], video=None, audio=None, document=None, voice=None, video_note=None)
+    assert _extract_media(message) is None
+
+
+@pytest.mark.asyncio
+async def test_send_asset_uses_telegram_file_id_and_caption():
+    bot = SimpleNamespace(send_audio=AsyncMock())
+    row = {
+        "media_type": "audio", "telegram_file_id": "stored-file-id",
+        "title": "Lesson audio", "caption": "Listen and repeat",
+    }
+    await _send_asset(bot, 12345, row)
+    bot.send_audio.assert_awaited_once_with(
+        chat_id=12345, caption="Listen and repeat", audio="stored-file-id"
+    )
+
+
+@pytest.mark.asyncio
+async def test_video_note_is_sent_without_caption():
+    bot = SimpleNamespace(send_video_note=AsyncMock())
+    row = {
+        "media_type": "video_note", "telegram_file_id": "note-file",
+        "title": "ignored", "caption": "ignored",
+    }
+    await _send_asset(bot, 987, row)
+    bot.send_video_note.assert_awaited_once_with(chat_id=987, video_note="note-file")

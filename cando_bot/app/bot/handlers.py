@@ -32,6 +32,7 @@ from app.services.product_orders import (
 from app.services.course_invoices import issue_course_invoice
 from app.services.imported_students import list_unlinked_imported_students, link_imported_student
 from app.db.session import SessionFactory
+from app.bot.media import send_course_preview, send_product_cover
 from app.services.staff_tasks import (
     create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
     update_staff_task_status,
@@ -118,8 +119,10 @@ async def independent_products(message: Message) -> None:
         return
     lines = ["محصولات مستقل کندو:"]
     for item in products:
-        lines.append(f"• {item.title}\n{item.description or ''}" + ("\nخرید: /buy_pack [تعداد]" if item.code == "CandoPack" else ""))
+        lines.append(f"• {item.title}\n{item.description or ''}" + ("\nخرید: /buy_pack [تعداد]" if item.code == "CandoPack" else "") + f"\nرسانه و نمونه: /product_media {item.id}")
     await message.answer("\n\n".join(lines))
+    for item in products:
+        await send_product_cover(message.bot, message.chat.id, item.id)
 
 
 def _format_irr(amount: int) -> str:
@@ -753,8 +756,9 @@ async def registration_choose_course(callback: CallbackQuery, state: FSMContext)
     await state.update_data(course_id=course_id)
     await state.set_state(RegistrationStates.details)
     if callback.message:
+        await callback.message.answer(f"دوره انتخاب‌شده: {course.title}")
+        await send_course_preview(callback.bot, callback.message.chat.id, course_id)
         await callback.message.answer(
-            f"دوره انتخاب‌شده: {course.title}\n\n"
             "لطفاً اطلاعات را در یک پیام و با این قالب ارسال کنید:\n"
             "نام و نام خانوادگی | شماره همراه | کد ملی (اختیاری)\n\n"
             "نمونه: علی رضایی | 09123456789 | 1234567890\n"
