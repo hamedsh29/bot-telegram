@@ -190,7 +190,7 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
     await message.answer("\n\n".join(lines) + "\n\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
 
 
-@router.callback_query(F.data.startswith("language:"))
+@router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
     if action[1] == "word":
