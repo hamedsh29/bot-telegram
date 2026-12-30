@@ -332,17 +332,7 @@ async def open_media_admin(callback: CallbackQuery) -> None:
         await callback.answer("فقط مدیر مجاز است.", show_alert=True)
         return
     if callback.message:
-        await callback.message.answer(
-            "مدیریت رسانه آموزشی کندو\n\n"
-            "افزودن رسانه به دوره:\n/media_add course شناسه [sample|cover|gallery|promo|lesson] [public|enrolled|paid]\n\n"
-            "افزودن رسانه به محصول:\n/media_add product شناسه [sample|cover|gallery|promo|lesson] [public|enrolled|paid]\n\n"
-            "فهرست رسانه‌ها:\n/media_list course شناسه یا /media_list product شناسه\n"
-            "غیرفعال‌سازی امن:\n/media_off course شناسه_اتصال یا /media_off product شناسه_اتصال\n\n"
-            "نمونه عمومی دوره: /course_media شناسه\n"
-            "نمونه عمومی محصول: /product_media شناسه\n"
-            "محتوای قابل دسترس زبان‌آموز: /my_learning\n\n"
-            "فایل‌ها در تلگرام نگهداری می‌شوند و فقط شناسه و اطلاعاتشان در پایگاه داده ذخیره می‌شود."
-        )
+        await callback.message.answer("مدیریت رسانه و محتوای آموزشی؛ عملیات را از منو انتخاب کنید:", reply_markup=media_admin_menu())
     await callback.answer()
 
 
