@@ -371,13 +371,13 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
                 source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
                 lines.append(
-                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\\n"
-                    f"مبلغ: {_format_irr(payment.amount_irr)} | کاربر: {telegram_id}\\n"
+                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
+                    f"مبلغ: {_format_irr(payment.amount_irr)} | کاربر: {telegram_id}\n"
                     f"رهگیری: {payment.tracking_code or 'ثبت نشده'}"
                 )
             lines.append("برای رد پرداخت، پس از انتخاب دکمه باید دلیل رد را وارد کنید.")
             await message.answer(
-                "\\n\\n".join(lines),
+                "\n\n".join(lines),
                 reply_markup=_pending_payments_keyboard(rows),
             )
     elif action == "attendance":
@@ -1682,7 +1682,7 @@ async def teacher_course_roster(callback: CallbackQuery) -> None:
         navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"teacher_roster:{course_id}:{page + 1}"))
     markup = InlineKeyboardMarkup(inline_keyboard=[navigation]) if navigation else None
     if callback.message:
-        await callback.message.answer("\\n".join(lines), reply_markup=markup)
+        await callback.message.answer("\n".join(lines), reply_markup=markup)
     await callback.answer()
 
 
@@ -1705,7 +1705,7 @@ async def teacher_attendance_course(callback: CallbackQuery) -> None:
         count = max(1, min(int(course.sessions or 1), 60))
         buttons = [[InlineKeyboardButton(text=f"جلسه {n}", callback_data=f"teacher_att_session:{course_id}:{n}") for n in range(start, min(start + 4, count + 1))] for start in range(1, count + 1, 4)]
     if callback.message:
-        await callback.message.answer(f"کلاس: {course.title}\\nشماره جلسه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        await callback.message.answer(f"کلاس: {course.title}\nشماره جلسه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1756,8 +1756,8 @@ async def teacher_attendance_session(callback: CallbackQuery) -> None:
         buttons.append(navigation)
     if callback.message:
         await callback.message.answer(
-            f"ثبت حضور و غیاب جلسه {session_no} | {report['course_title']}\\n"
-            f"زبان‌آموزان: {len(report['students'])} | صفحه {page} از {total_pages}\\n"
+            f"ثبت حضور و غیاب جلسه {session_no} | {report['course_title']}\n"
+            f"زبان‌آموزان: {len(report['students'])} | صفحه {page} از {total_pages}\n"
             "برای هر زبان‌آموز حاضر یا غایب را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         )
