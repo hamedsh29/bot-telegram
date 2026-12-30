@@ -77,6 +77,7 @@ class StudentProfile(Base):
     mobile: Mapped[str] = mapped_column(String(20), index=True)
     father_mobile: Mapped[str | None] = mapped_column(String(20))
     birth_date: Mapped[str | None] = mapped_column(String(20))
+    age: Mapped[int | None] = mapped_column(Integer)
     guardian_name: Mapped[str | None] = mapped_column(String(250))
     notes: Mapped[str | None] = mapped_column(Text)
     user: Mapped[User] = relationship(back_populates="student")
