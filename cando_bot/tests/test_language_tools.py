@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.bot.language_tools import WORDS, QUIZZES, lookup_word, word_of_day, _normalise
+from app.bot.language_tools import WORDS, QUIZZES, PHRASEBOOK, WORD_RELATIONS, lookup_word, word_of_day, _normalise
 
 
 def test_dictionary_searches_both_directions_and_examples():
@@ -36,3 +36,23 @@ def test_sentence_building_quiz_has_valid_questions():
     for _question, options, answer, _explanation in QUIZZES["sentence"]:
         assert len(options) == 4
         assert 0 <= answer < len(options)
+
+
+def test_phrasebook_has_five_practical_categories_and_translations():
+    assert {"daily", "travel", "restaurant", "shopping", "work"} == set(PHRASEBOOK)
+    for phrases in PHRASEBOOK.values():
+        assert len(phrases) >= 5
+        for english, persian, context in phrases:
+            assert english and persian and context
+
+
+def test_synonym_and_antonym_data_is_curated_and_nonempty():
+    assert WORD_RELATIONS
+    for word, (synonyms, antonyms) in WORD_RELATIONS.items():
+        assert word in {row[0] for row in WORDS}
+        assert synonyms.strip() and antonyms.strip()
+
+
+def test_dictionary_relation_lookup_is_case_insensitive():
+    match = lookup_word("RELIABLE")
+    assert match and WORD_RELATIONS[match[0][0]][0] == "trustworthy, dependable"
