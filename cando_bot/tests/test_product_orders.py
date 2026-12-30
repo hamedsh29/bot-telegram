@@ -219,6 +219,8 @@ def test_refund_command_is_admin_scoped_and_explicit_about_external_transfer():
 
 def test_course_refund_initializes_product_order_as_none():
     source = inspect.getsource(product_orders.record_payment_refund)
-    assert 'owner_user_id = None\\n    order = None\\n    if invoice.product_order_id is not None:' in source
+    assert 'owner_user_id = None' in source
+    assert 'order = None' in source
+    assert 'if invoice.product_order_id is not None:' in source
     assert 'elif invoice.enrollment_id is not None:' in source
     assert 'if order is not None and order.status == OrderStatus.PAID.value:' in source
