@@ -43,29 +43,39 @@ def test_finance_report_keeps_course_product_and_payment_totals_separate():
     from app.services.reports import get_finance_report
 
     session = FakeScalarSession([
-        12, 90_000_000, 4, 22_000_000,
-        8, 75_000_000, 3, 9_000_000, 1, 2_000_000,
+        12, 90_000_000, 8, 55_000_000,
+        4, 22_000_000, 2, 9_000_000,
+        10, 64_000_000,
+        8, 75_000_000, 3, 9_000_000, 1, 2, 2_000_000,
         4, 22_000_000,
     ])
     result = asyncio.run(get_finance_report(session))
     assert result == {
         "course_invoice_count": 12,
         "course_invoice_total_irr": 90_000_000,
+        "course_unpaid_invoice_count": 8,
+        "course_outstanding_irr": 55_000_000,
         "product_invoice_count": 4,
         "product_invoice_total_irr": 22_000_000,
+        "product_unpaid_invoice_count": 2,
+        "product_outstanding_irr": 9_000_000,
+        "unpaid_invoice_count": 10,
+        "outstanding_irr": 64_000_000,
         "verified_payment_count": 8,
         "verified_payment_irr": 75_000_000,
         "pending_payment_count": 3,
         "pending_payment_irr": 9_000_000,
         "rejected_payment_count": 1,
+        "refunded_payment_count": 2,
         "refunded_payment_irr": 2_000_000,
         "product_order_count": 4,
         "product_order_total_irr": 22_000_000,
     }
     course_sql = str(session.statements[0].compile(compile_kwargs={"literal_binds": True}))
-    product_sql = str(session.statements[2].compile(compile_kwargs={"literal_binds": True}))
+    product_sql = str(session.statements[4].compile(compile_kwargs={"literal_binds": True}))
     assert "invoices.enrollment_id IS NOT NULL" in course_sql
     assert "invoices.product_order_id IS NOT NULL" in product_sql
+    assert "payments.status = 'verified'" in str(session.statements[2].compile(compile_kwargs={"literal_binds": True}))
 
 
 def test_debtors_report_exposes_verified_and_pending_amounts_separately():
