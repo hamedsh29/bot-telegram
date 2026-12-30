@@ -46,8 +46,8 @@ async def main() -> None:
             storage=SQLAlchemyFSMStorage(),
             events_isolation=SimpleEventIsolation(),
         )
-        dp.include_router(router)
         dp.include_router(media_router)
+        dp.include_router(router)
         dp.include_router(broadcast_router)
         worker_task = asyncio.create_task(
             notification_worker_loop(bot),
