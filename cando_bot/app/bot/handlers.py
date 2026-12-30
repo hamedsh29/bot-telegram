@@ -54,6 +54,10 @@ class StudentEditStates(StatesGroup):
     details = State()
 
 
+class AbsenceFollowUpStates(StatesGroup):
+    contact_note = State()
+
+
 async def membership_ok(bot, telegram_id: int) -> bool:
     try:
         member = await bot.get_chat_member(settings.required_channel_id, telegram_id)
@@ -1679,9 +1683,12 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
                 await callback.message.answer("مورد غیبتِ در انتظار پیگیری وجود ندارد.")
             else:
                 lines = ["غیبت‌های در انتظار پیگیری:"]
+                buttons = []
                 for case, session_no, enrollment_id, full_name, mobile, course_title, telegram_id in rows:
-                    lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
-                await callback.message.answer("\n\n".join(lines))
+                    lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}")
+                    lines.append(f"برای ثبت نتیجه تماس، دکمه زیر را بزنید.")
+                    buttons.append([InlineKeyboardButton(text=f"📝 ثبت نتیجه پیگیری #{case.id}", callback_data=f"support_absence_note:{case.id}")])
+                await callback.message.answer("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         elif action == "enrollments":
             await _send_pending_enrollments(callback.message, support_readonly=True)
         elif action == "tasks":
@@ -1690,6 +1697,48 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("support_absence_note:"))
+async def support_absence_note_start(callback: CallbackQuery, state: FSMContext) -> None:
+    if await _support_user(callback.from_user.id) is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        followup_id = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        await callback.answer("شناسه پیگیری نامعتبر است.", show_alert=True)
+        return
+    await state.clear()
+    await state.update_data(absence_followup_id=followup_id)
+    await state.set_state(AbsenceFollowUpStates.contact_note)
+    if callback.message:
+        await callback.message.answer(f"نتیجه تماس برای پرونده #{followup_id} را بنویسید. برای انصراف /cancel را ارسال کنید.")
+    await callback.answer()
+
+
+@router.message(AbsenceFollowUpStates.contact_note)
+async def support_absence_note_save(message: Message, state: FSMContext) -> None:
+    if (message.text or "").strip() == "/cancel":
+        await state.clear()
+        await message.answer("ثبت نتیجه پیگیری لغو شد.")
+        return
+    support_user = await _support_user(message.from_user.id)
+    if support_user is None:
+        await state.clear()
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    data = await state.get_data()
+    try:
+        async with SessionFactory() as session:
+            case = await mark_absence_contacted(
+                session, int(data["absence_followup_id"]), support_user.id, message.text or ""
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"ثبت نتیجه انجام نشد: {exc}")
+        return
+    await state.clear()
+    await message.answer(f"نتیجه پیگیری پرونده #{case.id} ثبت شد.")
 
 
 @router.callback_query(F.data.startswith("support_enrollments_page:"))
