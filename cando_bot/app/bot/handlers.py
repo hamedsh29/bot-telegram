@@ -747,7 +747,7 @@ async def admin_student_search_page(callback: CallbackQuery, state: FSMContext) 
         return
     query = (await state.get_data()).get("student_search_query")
     if not query:
-        await callback.answer("جست‌وجوی قبلی منقضی شده است؛ دستور /students را دوباره اجرا کنید.", show_alert=True)
+        await callback.answer("جست‌وجوی قبلی منقضی شده است؛ از منوی مدیریت دوباره وارد فهرست زبان‌آموزان شوید.", show_alert=True)
         return
     if callback.message:
         await _render_student_search(callback.message, query, page=page)
@@ -1431,7 +1431,7 @@ async def admin_placement_requests(message: Message) -> None:
     for item, full_name, mobile, telegram_id in rows:
         lines.append(f"#{item.id} | {full_name} | {mobile} | تلگرام: {telegram_id} | وضعیت: {item.status}")
     lines.append("\nتغییر وضعیت: /placement_decide <شناسه> <scheduled|in_progress|cancelled>")
-    lines.append("ثبت نتیجه: /placement_decide <شناسه> completed <نمره> <سطح پیشنهادی>")
+    lines.append("ثبت نتیجه از دکمهٔ ثبت نتیجه کنار هر درخواست انجام می‌شود.")
     await message.answer("\n".join(lines))
 
 
@@ -1479,7 +1479,7 @@ async def pay_product_invoice(message: Message) -> None:
     if len(parts) < 3:
         await message.answer(
             "قالب: /pay_invoice <شماره فاکتور> <مبلغ به ریال> [کد رهگیری]\n"
-            "برای پیوست رسید، همین دستور را به‌صورت توضیح عکس یا فایل ارسال کنید."
+            "برای ثبت رسید، از گزینهٔ ارسال فیش در منوی امور مالی استفاده کنید."
         )
         return
     receipt_file_id = None
