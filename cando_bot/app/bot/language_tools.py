@@ -49,6 +49,24 @@ WORDS = [
     ("expensive", "گران", "This bag is too expensive.", "این کیف خیلی گران است."),
     ("cheap", "ارزان", "This shop sells cheap books.", "این فروشگاه کتاب‌های ارزان می‌فروشد."),
     ("improve", "بهبود دادن", "I want to improve my speaking.", "می‌خواهم مکالمه‌ام را بهتر کنم."),
+    ("reliable", "قابل اعتماد", "She is a reliable colleague.", "او همکار قابل اعتمادی است."),
+    ("borrow", "قرض گرفتن", "Can I borrow your pen?", "می‌توانم خودکارت را قرض بگیرم؟"),
+    ("lend", "قرض دادن", "Could you lend me a book?", "می‌توانی کتابی به من قرض بدهی؟"),
+    ("schedule", "برنامه زمانی", "Check your class schedule.", "برنامه زمانی کلاست را بررسی کن."),
+    ("opportunity", "فرصت", "This is a great opportunity.", "این یک فرصت عالی است."),
+    ("decision", "تصمیم", "It was a difficult decision.", "تصمیم دشواری بود."),
+    ("environment", "محیط زیست؛ محیط", "We should protect the environment.", "باید از محیط زیست محافظت کنیم."),
+    ("experience", "تجربه", "Learning is a valuable experience.", "یادگیری تجربه‌ای ارزشمند است."),
+    ("available", "در دسترس؛ موجود", "Is this room available?", "آیا این اتاق در دسترس است؟"),
+    ("crowded", "شلوغ", "The bus is crowded.", "اتوبوس شلوغ است."),
+    ("suggest", "پیشنهاد دادن", "What do you suggest?", "چه پیشنهادی می‌دهی؟"),
+    ("avoid", "اجتناب کردن", "Try to avoid mistakes.", "سعی کن از اشتباه‌ها اجتناب کنی."),
+    ("although", "اگرچه", "Although it was late, we continued.", "اگرچه دیر وقت بود، ادامه دادیم."),
+    ("instead", "به‌جای آن", "Let's walk instead of driving.", "به‌جای رانندگی پیاده برویم."),
+    ("customer", "مشتری", "The customer asked for help.", "مشتری درخواست کمک کرد."),
+    ("receipt", "رسید", "Keep your receipt.", "رسیدت را نگه دار."),
+    ("refund", "بازپرداخت", "I would like a refund.", "می‌خواهم وجه را پس بگیرم."),
+    ("neighbourhood", "محله", "This is a quiet neighbourhood.", "این محله آرام است."),
 ]
 
 
@@ -77,6 +95,18 @@ QUIZZES = {
         ("This book is ___ than that one.", ["interesting", "more interesting", "most interesting", "the interesting"], 1,
          "برای صفت‌های بلندتر معمولاً از more استفاده می‌کنیم."),
     ],
+    "sentence": [
+        ("Choose the correct sentence.", ["She don't like tea.", "She doesn't like tea.", "She doesn't likes tea.", "She not like tea."], 1,
+         "با she در منفی حال ساده از doesn't + شکل ساده فعل استفاده می‌کنیم."),
+        ("Put the words in the correct order: usually / I / coffee / drink", ["Usually drink I coffee.", "I drink usually coffee.", "I usually drink coffee.", "Coffee usually I drink."], 2,
+         "قید تکرار معمولاً قبل از فعل اصلی می‌آید: I usually drink coffee."),
+        ("Choose the best sentence for a polite request.", ["Give me water.", "I want water now.", "Could I have some water, please?", "Water, quickly."], 2,
+         "Could I have…? یک درخواست مؤدبانه و طبیعی است."),
+        ("Complete: If it rains, we ___ at home.", ["stay", "stays", "stayed", "staying"], 0,
+         "در شرطی نوع اول، در جملهٔ if از حال ساده استفاده می‌کنیم."),
+        ("Choose the natural phrase.", ["make a decision", "do a decision", "take a decisioning", "create decision"], 0,
+         "ترکیب رایج make a decision است."),
+    ],
 }
 
 
@@ -85,6 +115,7 @@ def learner_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📖 دیکشنری فارسی ↔ انگلیسی", callback_data="language:dictionary")],
         [InlineKeyboardButton(text="🌟 واژهٔ روز", callback_data="language:word")],
         [InlineKeyboardButton(text="🧩 نکتهٔ گرامری", callback_data="language:grammar_tip")],
+        [InlineKeyboardButton(text="🗂 فلش‌کارت واژگان", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="📊 کارنامهٔ بازی‌ها", callback_data="language:scores")],
     ])
 
@@ -93,6 +124,9 @@ def games_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🧠 بازی واژگان", callback_data="language:quiz:vocabulary")],
         [InlineKeyboardButton(text="✍️ بازی گرامر", callback_data="language:quiz:grammar")],
+        [InlineKeyboardButton(text="🧱 ساخت جمله", callback_data="language:quiz:sentence")],
+        [InlineKeyboardButton(text="🔥 چالش روز", callback_data="language:daily")],
+        [InlineKeyboardButton(text="🗂 مرور فلش‌کارت", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="📊 کارنامهٔ من", callback_data="language:scores")],
     ])
 
@@ -130,6 +164,23 @@ async def _show_question(target, state: FSMContext, quiz_code: str, index: int, 
     await target.answer(
         f"سؤال {index + 1} از {len(questions)}\n\n{question}",
         reply_markup=_question_keyboard(options, index),
+    )
+
+
+async def _show_flashcard(target, state: FSMContext, index: int) -> None:
+    if index >= len(WORDS):
+        await state.update_data(flashcard_index=0)
+        await target.answer("🎉 این دور فلش‌کارت‌ها تمام شد! برای مرور دوباره از منوی ابزارهای زبان وارد شو.")
+        return
+    en, fa, example_en, example_fa = WORDS[index]
+    await state.update_data(flashcard_index=index)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ یاد گرفتم", callback_data=f"language:flashcard:known:{index}")],
+        [InlineKeyboardButton(text="➡️ کارت بعدی", callback_data=f"language:flashcard:next:{index}")],
+    ])
+    await target.answer(
+        f"🗂 فلش‌کارت {index + 1} از {len(WORDS)}\n\n**{en}**\n{fa}\n\nمثال: {example_en}\nترجمه: {example_fa}",
+        reply_markup=keyboard,
     )
 
 
@@ -193,6 +244,41 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "daily":
+        quiz_code = ("vocabulary", "grammar", "sentence")[date.today().toordinal() % 3]
+        await state.clear()
+        await state.update_data(quiz_code=quiz_code, quiz_index=0, quiz_score=0)
+        if callback.message:
+            await callback.message.answer("🔥 چالش امروز؛ پنج پرسش برای سنجش مهارتت!")
+            await _show_question(callback.message, state, quiz_code, 0, 0)
+        await callback.answer()
+        return
+    if action[1] == "flashcards":
+        await state.update_data(flashcard_index=0)
+        await _show_flashcard(callback.message, state, 0)
+        await callback.answer()
+        return
+    if action[1] == "flashcard" and len(action) == 4:
+        try:
+            kind, index = action[2], int(action[3])
+            data = await state.get_data()
+            if kind not in {"known", "next"} or index != int(data.get("flashcard_index", -1)):
+                raise ValueError
+        except (ValueError, TypeError):
+            await callback.answer("این کارت دیگر فعال نیست؛ مرور را دوباره شروع کن.", show_alert=True)
+            return
+        if kind == "known":
+            en, _fa, _example_en, _example_fa = WORDS[index]
+            async with SessionFactory() as session:
+                await session.execute(text(
+                    "INSERT INTO language_flashcard_progress (telegram_id, word, status) "
+                    "VALUES (:telegram_id, :word, 'known') "
+                    "ON CONFLICT (telegram_id, word) DO UPDATE SET status='known', reviewed_at=now()"
+                ), {"telegram_id": callback.from_user.id, "word": en})
+                await session.commit()
+        await _show_flashcard(callback.message, state, index + 1)
+        await callback.answer("ثبت شد" if kind == "known" else "کارت بعدی")
+        return
     if action[1] == "word":
         en, fa, example_en, example_fa = word_of_day()
         if callback.message:
@@ -232,7 +318,7 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             else:
                 lines = ["📊 ۱۰ نتیجهٔ اخیر بازی‌ها"]
                 for code, score, total, completed in rows:
-                    label = "واژگان" if code == "vocabulary" else "گرامر"
+                    label = {"vocabulary": "واژگان", "grammar": "گرامر", "sentence": "ساخت جمله"}.get(code, code)
                     lines.append(f"{label}: {score}/{total} — {completed:%Y-%m-%d}")
                 await callback.message.answer("\n".join(lines))
         await callback.answer()
