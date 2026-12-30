@@ -27,7 +27,7 @@ from app.services.teacher_reports import (set_teacher_access, submit_weekly_repo
 from datetime import date
 from app.services.product_orders import (
     create_product_order, submit_manual_payment, review_manual_payment,
-    list_pending_product_payments, list_pending_payments,
+    list_pending_product_payments, list_pending_payments, record_payment_refund,
 )
 from app.services.course_invoices import issue_course_invoice
 from app.db.session import SessionFactory
@@ -1133,6 +1133,38 @@ async def admin_pack_payment_decide(message: Message) -> None:
         await message.answer("خطای داخلی هنگام بررسی پرداخت رخ داد.")
         return
     await message.answer(f"پرداخت #{payment.id} بررسی شد: {payment.status}")
+
+
+@router.message(Command("payment_refund"))
+async def admin_record_payment_refund(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 2:
+        await message.answer(
+            "قالب: /payment_refund <شناسه پرداخت> [دلیل]\n"
+            "فقط پس از انجام واقعی انتقال وجه بازگشت، سابقه آن را ثبت کنید."
+        )
+        return
+    try:
+        payment_id = int(parts[1])
+        reason = parts[2] if len(parts) > 2 else None
+        async with SessionFactory() as session:
+            payment, _ = await record_payment_refund(
+                session, payment_id=payment_id, actor_user_id=admin.id, reason=reason,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"ثبت بازپرداخت انجام نشد: {exc}")
+        return
+    except Exception:
+        await message.answer("خطای داخلی هنگام ثبت بازپرداخت رخ داد.")
+        return
+    await message.answer(
+        f"سابقه بازپرداخت کامل پرداخت #{payment.id} به مبلغ "
+        f"{_format_irr(payment.amount_irr)} ثبت شد. انتقال وجه توسط بات انجام نشده است."
+    )
 
 
 @router.message(Command("attendance"))
