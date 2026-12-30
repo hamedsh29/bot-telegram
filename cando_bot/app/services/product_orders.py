@@ -257,7 +257,6 @@ async def record_payment_refund(
         raise LookupError("Invoice owner not found")
 
     payment.status = PaymentStatus.REFUNDED.value
-    payment.verified_by_user_id = actor_user_id
     details = {"amount_irr": int(payment.amount_irr), "refund_scope": "full"}
     if reason:
         details["reason"] = reason.strip()[:500]
