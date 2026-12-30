@@ -205,6 +205,9 @@ def test_refund_service_is_admin_only_full_refund_and_audited():
     assert 'entity_id=str(payment.id)' in source
     assert 'refund_scope' in source
     assert "انتقال وجه خارج از بات انجام می‌شود" in source
+    assert "order.status == OrderStatus.PAID.value" in source
+    assert "order.status = OrderStatus.AWAITING_PAYMENT.value" in source
+    assert "Payment.status == PaymentStatus.VERIFIED.value" in source
 
 
 def test_refund_command_is_admin_scoped_and_explicit_about_external_transfer():
