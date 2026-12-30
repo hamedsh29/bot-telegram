@@ -354,7 +354,7 @@ def media_targets_keyboard(target: str, rows, mode: str = "target") -> InlineKey
             text=f"{label[:45]} · #{row['id']}",
             callback_data=f"media:{mode}:{target}:{row['id']}"
         )])
-    buttons.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data="admin_dashboard:media")])
+    buttons.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data="admin_dashboard:home")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
