@@ -772,6 +772,7 @@ async def registration_skip(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("این مرحله قابل رد کردن نیست.", show_alert=True)
         return
     if callback.message:
+        await _persist_registration_progress(callback.from_user.id, await state.get_data())
         await _registration_ask(callback.message, state, next_field)
     await callback.answer()
 
