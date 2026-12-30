@@ -282,7 +282,7 @@ async def open_admin_menu_from_main(message: Message) -> None:
         await message.answer("دسترسی به منوی مدیریت برای این حساب مجاز نیست.")
         return
     await message.answer(
-        "🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:",
+        "🛠 داشبورد مدیریت کندو\n\nاز بخش موردنظر انتخاب کنید:",
         reply_markup=admin_dashboard_keyboard(),
     )
 
