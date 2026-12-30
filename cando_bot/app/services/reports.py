@@ -1,5 +1,5 @@
 """Read-only management and finance reporting. Monetary values are IRR."""
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,7 +53,7 @@ async def get_management_summary(session: AsyncSession) -> dict[str, int]:
 
 
 async def get_finance_report(session: AsyncSession) -> dict[str, int]:
-    """Return all-time course/product financial totals without mixing their sources."""
+    """Return all-time financial totals and outstanding balances by invoice source."""
     async def scalar_int(statement) -> int:
         return int((await session.scalar(statement)) or 0)
 
@@ -62,43 +62,46 @@ async def get_finance_report(session: AsyncSession) -> dict[str, int]:
     rejected = Payment.status == PaymentStatus.REJECTED.value
     refunded = Payment.status == PaymentStatus.REFUNDED.value
 
-    return {
-        "course_invoice_count": await scalar_int(
-            select(func.count(Invoice.id)).where(Invoice.enrollment_id.is_not(None))
-        ),
-        "course_invoice_total_irr": await scalar_int(
-            select(func.coalesce(func.sum(Invoice.amount_irr), 0)).where(Invoice.enrollment_id.is_not(None))
-        ),
-        "product_invoice_count": await scalar_int(
-            select(func.count(Invoice.id)).where(Invoice.product_order_id.is_not(None))
-        ),
-        "product_invoice_total_irr": await scalar_int(
-            select(func.coalesce(func.sum(Invoice.amount_irr), 0)).where(Invoice.product_order_id.is_not(None))
-        ),
-        "verified_payment_count": await scalar_int(
-            select(func.count(Payment.id)).where(verified)
-        ),
-        "verified_payment_irr": await scalar_int(
-            select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(verified)
-        ),
-        "pending_payment_count": await scalar_int(
-            select(func.count(Payment.id)).where(pending)
-        ),
-        "pending_payment_irr": await scalar_int(
-            select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(pending)
-        ),
-        "rejected_payment_count": await scalar_int(
-            select(func.count(Payment.id)).where(rejected)
-        ),
-        "refunded_payment_irr": await scalar_int(
-            select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(refunded)
-        ),
-        "product_order_count": await scalar_int(select(func.count(ProductOrder.id))),
-        "product_order_total_irr": await scalar_int(
-            select(func.coalesce(func.sum(ProductOrder.total_irr), 0))
-        ),
-    }
+    verified_per_invoice = (
+        select(func.coalesce(func.sum(Payment.amount_irr), 0))
+        .where(Payment.invoice_id == Invoice.id, Payment.status == PaymentStatus.VERIFIED.value)
+        .correlate(Invoice)
+        .scalar_subquery()
+    )
+    invoice_balance = Invoice.amount_irr - verified_per_invoice
+    positive_balance = case((invoice_balance > 0, invoice_balance), else_=0)
 
+    async def invoice_balance_total(source_filter) -> int:
+        return await scalar_int(
+            select(func.coalesce(func.sum(positive_balance), 0)).select_from(Invoice).where(source_filter)
+        )
+
+    async def unpaid_invoice_count(source_filter) -> int:
+        return await scalar_int(select(func.count(Invoice.id)).where(source_filter, invoice_balance > 0))
+
+    course_source = Invoice.enrollment_id.is_not(None)
+    product_source = Invoice.product_order_id.is_not(None)
+    return {
+        "course_invoice_count": await scalar_int(select(func.count(Invoice.id)).where(course_source)),
+        "course_invoice_total_irr": await scalar_int(select(func.coalesce(func.sum(Invoice.amount_irr), 0)).where(course_source)),
+        "course_unpaid_invoice_count": await unpaid_invoice_count(course_source),
+        "course_outstanding_irr": await invoice_balance_total(course_source),
+        "product_invoice_count": await scalar_int(select(func.count(Invoice.id)).where(product_source)),
+        "product_invoice_total_irr": await scalar_int(select(func.coalesce(func.sum(Invoice.amount_irr), 0)).where(product_source)),
+        "product_unpaid_invoice_count": await unpaid_invoice_count(product_source),
+        "product_outstanding_irr": await invoice_balance_total(product_source),
+        "unpaid_invoice_count": await unpaid_invoice_count(True),
+        "outstanding_irr": await invoice_balance_total(True),
+        "verified_payment_count": await scalar_int(select(func.count(Payment.id)).where(verified)),
+        "verified_payment_irr": await scalar_int(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(verified)),
+        "pending_payment_count": await scalar_int(select(func.count(Payment.id)).where(pending)),
+        "pending_payment_irr": await scalar_int(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(pending)),
+        "rejected_payment_count": await scalar_int(select(func.count(Payment.id)).where(rejected)),
+        "refunded_payment_count": await scalar_int(select(func.count(Payment.id)).where(refunded)),
+        "refunded_payment_irr": await scalar_int(select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(refunded)),
+        "product_order_count": await scalar_int(select(func.count(ProductOrder.id))),
+        "product_order_total_irr": await scalar_int(select(func.coalesce(func.sum(ProductOrder.total_irr), 0))),
+    }
 
 async def get_debtors_report(
     session: AsyncSession, *, limit: int = 20, offset: int = 0
