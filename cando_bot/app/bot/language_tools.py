@@ -383,12 +383,12 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
         return
     lines = []
     for en, fa, example_en, example_fa in matches:
-        lines.append(f"🔹 {en} — {fa}\\nمثال: {example_en}\\nترجمه: {example_fa}")
+        lines.append(f"🔹 {en} — {fa}\nمثال: {example_en}\nترجمه: {example_fa}")
         relations = WORD_RELATIONS.get(_normalise(en))
         if relations:
             synonyms, antonyms = relations
-            lines.append(f"مترادف: {synonyms}\\nمتضاد: {antonyms}")
-    await message.answer("\\n\\n".join(lines) + "\\n\\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
+            lines.append(f"مترادف: {synonyms}\nمتضاد: {antonyms}")
+    await message.answer("\n\n".join(lines) + "\n\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
 
 
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
@@ -416,7 +416,7 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
         prompt, _keywords, _hint = SCENARIOS[key]["turns"][0]
         cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
         if callback.message:
-            await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\\nطرف مقابل: {prompt}\\n\\nپاسخت را به انگلیسی بنویس.", reply_markup=cancel_keyboard)
+            await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\nطرف مقابل: {prompt}\n\nپاسخت را به انگلیسی بنویس.", reply_markup=cancel_keyboard)
         await callback.answer()
         return
     if action[1] == "reading" or action[1] == "reading_next":
@@ -430,7 +430,7 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             for i, option in enumerate(task["options"])
         ])
         if callback.message:
-            await callback.message.answer(f"📖 متن {task_index + 1} از {len(READING_TASKS)} — {task['title']}\\n\\n{task['passage']}\\n\\n{task['question']}", reply_markup=keyboard)
+            await callback.message.answer(f"📖 متن {task_index + 1} از {len(READING_TASKS)} — {task['title']}\n\n{task['passage']}\n\n{task['question']}", reply_markup=keyboard)
         await callback.answer()
         return
     if action[1] == "reading_answer" and len(action) == 4:
@@ -450,9 +450,9 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             ]) if next_index < len(READING_TASKS) else None
             result_text = ("✅ درست است. " if correct else f"❌ پاسخ درست: {task['options'][task['answer']]}. ") + task["explanation"]
             if next_keyboard:
-                result_text += "\\n\\nبرای ادامه، متن بعدی را انتخاب کن."
+                result_text += "\n\nبرای ادامه، متن بعدی را انتخاب کن."
             else:
-                result_text += "\\n\\n🎉 این مجموعهٔ درک مطلب تمام شد."
+                result_text += "\n\n🎉 این مجموعهٔ درک مطلب تمام شد."
             await callback.message.answer(result_text, reply_markup=next_keyboard)
         await callback.answer("ثبت شد")
         return
@@ -461,7 +461,7 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
         await state.set_state(LanguageToolStates.writing_input)
         cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
         if callback.message:
-            await callback.message.answer("✍️ موضوع نوشتن امروز:\\n" + prompt + "\\n\\nمتنت را به انگلیسی بفرست. بررسی اولیه به‌صورت آفلاین انجام می‌شود.", reply_markup=cancel_keyboard)
+            await callback.message.answer("✍️ موضوع نوشتن امروز:\n" + prompt + "\n\nمتنت را به انگلیسی بفرست. بررسی اولیه به‌صورت آفلاین انجام می‌شود.", reply_markup=cancel_keyboard)
         await callback.answer()
         return
     if action[1] == "phrases":
@@ -480,9 +480,9 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             if callback.message:
                 await callback.message.answer("💬 دستهٔ عبارات کاربردی را انتخاب کن:", reply_markup=keyboard)
         elif len(action) == 3 and action[2] in PHRASEBOOK:
-            lines = [f"🔹 {en}\\n{fa}\\nکاربرد: {context}" for en, fa, context in PHRASEBOOK[action[2]]]
+            lines = [f"🔹 {en}\n{fa}\nکاربرد: {context}" for en, fa, context in PHRASEBOOK[action[2]]]
             if callback.message:
-                await callback.message.answer("💬 عبارات کاربردی\\n\\n" + "\\n\\n".join(lines))
+                await callback.message.answer("💬 عبارات کاربردی\n\n" + "\n\n".join(lines))
         else:
             await callback.answer("دسته‌بندی معتبر نیست.", show_alert=True)
             return
@@ -617,7 +617,7 @@ async def scenario_reply(message: Message, state: FSMContext) -> None:
         return
     _prompt, keywords, hint = SCENARIOS[key]["turns"][index]
     feedback = assess_scenario_reply(message.text or "", keywords)
-    await message.answer("بازخورد تمرین: " + feedback + "\\nراهنما: " + hint)
+    await message.answer("بازخورد تمرین: " + feedback + "\nراهنما: " + hint)
     next_index = index + 1
     if next_index >= len(SCENARIOS[key]["turns"]):
         await state.clear()
@@ -625,7 +625,7 @@ async def scenario_reply(message: Message, state: FSMContext) -> None:
         return
     await state.update_data(scenario_index=next_index)
     next_prompt, _next_keywords, _next_hint = SCENARIOS[key]["turns"][next_index]
-    await message.answer(f"طرف مقابل: {next_prompt}\\n\\nپاسخت را به انگلیسی بنویس.")
+    await message.answer(f"طرف مقابل: {next_prompt}\n\nپاسخت را به انگلیسی بنویس.")
 
 
 @router.message(LanguageToolStates.writing_input)
@@ -640,7 +640,7 @@ async def writing_input(message: Message, state: FSMContext) -> None:
         return
     feedback = review_writing(value)
     await state.clear()
-    await message.answer("📝 بازخورد اولیهٔ نوشتار:\\n" + "\\n".join(f"• {item}" for item in feedback) + "\\n\\nاین بررسی آفلاین و محدود است؛ هنوز جایگزین تصحیح کامل معلم یا ابزار هوشمند نیست.")
+    await message.answer("📝 بازخورد اولیهٔ نوشتار:\n" + "\n".join(f"• {item}" for item in feedback) + "\n\nاین بررسی آفلاین و محدود است؛ هنوز جایگزین تصحیح کامل معلم یا ابزار هوشمند نیست.")
 
 
 @router.message(F.text == "/cancel")
