@@ -42,20 +42,29 @@ router = Router()
 logger = logging.getLogger(__name__)
 
 
-async def _send_channel_report(bot, report_text: str, source_message: Message | None = None) -> None:
+async def _send_channel_report(bot, report_text: str, source_message: Message | None = None, payment_id: int | None = None) -> None:
     """Deliver an operational report to the configured CANDO reports channel."""
     channel_id = settings.report_channel_id
     if not channel_id:
         logger.warning("Report channel is not configured; report was not delivered")
         return
     try:
+        keyboard = None
+        if payment_id is not None:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ تأیید پرداخت", callback_data=f"report_payment:{payment_id}:verified"),
+                InlineKeyboardButton(text="❌ رد پرداخت", callback_data=f"report_payment:{payment_id}:rejected"),
+            ]])
         if source_message is not None:
             await bot.copy_message(
                 chat_id=channel_id,
                 from_chat_id=source_message.chat.id,
                 message_id=source_message.message_id,
+                caption=report_text,
+                reply_markup=keyboard,
             )
-        await bot.send_message(channel_id, report_text)
+        else:
+            await bot.send_message(channel_id, report_text, reply_markup=keyboard)
     except Exception:
         logger.exception("Could not deliver CANDO operational report to channel %s", channel_id)
 
@@ -64,6 +73,7 @@ class RegistrationStates(StatesGroup):
     full_name = State()
     mobile = State()
     birth_date = State()
+    age = State()
     national_code = State()
     guardian_name = State()
     father_mobile = State()
@@ -126,7 +136,8 @@ async def start(message: Message, state: FSMContext) -> None:
         )
         return
     await ensure_user(message, True)
-    await message.answer("به سامانه هوشمند آموزشی و مدیریتی کندو خوش آمدید.", reply_markup=main_menu())
+    admin_access = await _admin_user(message.from_user.id)
+    await message.answer("به سامانه هوشمند آموزشی کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
 
 
 @router.callback_query(F.data == "check_membership")
@@ -136,7 +147,8 @@ async def check_membership(callback: CallbackQuery) -> None:
         return
     if callback.message:
         await ensure_user(callback.message, True)
-        await callback.message.answer("عضویت تأیید شد. به کندو خوش آمدید.", reply_markup=main_menu())
+        admin_access = await _admin_user(callback.from_user.id)
+        await callback.message.answer("عضویت تأیید شد. به کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
     await callback.answer("تأیید شد")
 
 
@@ -263,6 +275,16 @@ async def _send_pending_enrollments(target, page: int = 1, *, support_readonly: 
             reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
         )
 
+
+@router.message(F.text == "🛠 منوی مدیریت")
+async def open_admin_menu_from_main(message: Message) -> None:
+    if await _admin_user(message.from_user.id) is None:
+        await message.answer("دسترسی به منوی مدیریت برای این حساب مجاز نیست.")
+        return
+    await message.answer(
+        "🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:",
+        reply_markup=admin_dashboard_keyboard(),
+    )
 
 @router.message(Command("admin"))
 async def admin_panel(message: Message) -> None:
@@ -762,6 +784,7 @@ async def _registration_ask(message: Message, state: FSMContext, field: str) -> 
         "full_name": ("لطفاً نام و نام خانوادگی زبان‌آموز را وارد کنید.", RegistrationStates.full_name, False),
         "mobile": ("شماره همراه زبان‌آموز را وارد کنید.", RegistrationStates.mobile, False),
         "birth_date": ("تاریخ تولد را وارد کنید. نمونه: ۱۳۷۴/۰۵/۲۹ یا 1995-08-20", RegistrationStates.birth_date, False),
+        "age": ("سن زبان‌آموز را به سال وارد کنید.", RegistrationStates.age, False),
         "national_code": ("کد ملی را وارد کنید؛ اگر فعلاً نمی‌خواهید ثبت کنید، «رد کردن» را بزنید.", RegistrationStates.national_code, True),
         "guardian_name": ("نام پدر یا سرپرست را وارد کنید؛ در صورت تمایل می‌توانید رد کنید.", RegistrationStates.guardian_name, True),
         "father_mobile": ("شماره همراه پدر یا سرپرست را وارد کنید؛ در صورت نداشتن یا نخواستن ثبت، عبارت «رد» را بفرستید.", RegistrationStates.father_mobile, False),
@@ -828,7 +851,7 @@ async def _persist_registration_progress(telegram_id: int, data: dict) -> None:
         if profile is None:
             profile = StudentProfile(
                 user_id=user.id, full_name=data["full_name"], mobile=data["mobile"],
-                birth_date=data.get("birth_date"), national_code=data.get("national_code"),
+                birth_date=data.get("birth_date"), age=data.get("age"), national_code=data.get("national_code"),
                 guardian_name=data.get("guardian_name"), father_mobile=data.get("father_mobile"),
             )
             session.add(profile)
@@ -837,6 +860,8 @@ async def _persist_registration_progress(telegram_id: int, data: dict) -> None:
             profile.mobile = data["mobile"]
             if data.get("birth_date"):
                 profile.birth_date = data["birth_date"]
+            if data.get("age") is not None:
+                profile.age = data["age"]
             if data.get("national_code"):
                 profile.national_code = data["national_code"]
             if data.get("guardian_name"):
@@ -881,6 +906,17 @@ async def registration_birth_date(message: Message, state: FSMContext) -> None:
         return
     value = f"{parts[0]}/{int(parts[1]):02d}/{int(parts[2]):02d}"
     await state.update_data(birth_date=value)
+    await _persist_registration_progress(message.from_user.id, await state.get_data())
+    await _registration_ask(message, state, "age")
+
+
+@router.message(RegistrationStates.age, F.text)
+async def registration_age(message: Message, state: FSMContext) -> None:
+    raw = _registration_digits(message.text or "")
+    if not raw.isdigit() or not 1 <= int(raw) <= 100:
+        await message.answer("سن باید عددی بین ۱ تا ۱۰۰ باشد. دوباره وارد کنید.")
+        return
+    await state.update_data(age=int(raw))
     await _persist_registration_progress(message.from_user.id, await state.get_data())
     await _registration_ask(message, state, "national_code")
 
@@ -935,6 +971,7 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
                 full_name=data["full_name"],
                 mobile=data["mobile"],
                 birth_date=data.get("birth_date"),
+                age=data.get("age"),
                 national_code=data.get("national_code"),
                 guardian_name=data.get("guardian_name"),
                 father_mobile=data.get("father_mobile"),
@@ -944,6 +981,8 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
             profile.full_name = data["full_name"]
             profile.mobile = data["mobile"]
             profile.birth_date = data.get("birth_date") or profile.birth_date
+            if data.get("age") is not None:
+                profile.age = data["age"]
             if data.get("national_code"):
                 profile.national_code = data["national_code"]
             profile.guardian_name = data.get("guardian_name") or profile.guardian_name
@@ -975,6 +1014,7 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
         f"نام: {data['full_name']}\n"
         f"همراه: {data['mobile']}\n"
         f"تاریخ تولد: {data.get('birth_date') or 'ثبت نشده'}\n"
+        f"سن: {data.get('age') or 'ثبت نشده'}\n"
         f"کد ملی: {'ثبت شد' if data.get('national_code') else 'ثبت نشده'}\n"
         f"سرپرست: {data.get('guardian_name') or 'ثبت نشده'}\n"
         f"همراه سرپرست: {data.get('father_mobile') or 'ثبت نشده'}\n\n"
@@ -994,6 +1034,7 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
 @router.message(RegistrationStates.full_name)
 @router.message(RegistrationStates.mobile)
 @router.message(RegistrationStates.birth_date)
+@router.message(RegistrationStates.age)
 @router.message(RegistrationStates.national_code)
 @router.message(RegistrationStates.guardian_name)
 @router.message(RegistrationStates.father_mobile)
@@ -1435,7 +1476,7 @@ async def pay_product_invoice(message: Message) -> None:
         f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or '—'}\n"
         f"رسید: {'پیوست شده' if receipt_file_id else 'ارسال نشده'} | وضعیت: در انتظار بررسی مدیر"
     )
-    await _send_channel_report(message.bot, report_text, message if receipt_file_id else None)
+    await _send_channel_report(message.bot, report_text, message if receipt_file_id else None, payment.id)
     if receipt_file_id:
         admin_caption = report_text
         for admin_id in settings.admin_ids:
@@ -1501,6 +1542,41 @@ async def admin_pack_payments(message: Message) -> None:
         )
     await message.answer("\n\n".join(lines))
 
+
+@router.callback_query(F.data.startswith("report_payment:"))
+async def report_channel_payment_decision(callback: CallbackQuery) -> None:
+    admin = await _admin_user(callback.from_user.id)
+    if admin is None:
+        await callback.answer("این عملیات فقط برای مدیر مجاز است.", show_alert=True)
+        return
+    try:
+        _, payment_id_raw, decision = callback.data.split(":")
+        payment_id = int(payment_id_raw)
+        if decision not in {"verified", "rejected"}:
+            raise ValueError
+        async with SessionFactory() as session:
+            payment, telegram_id = await review_manual_payment(
+                session, payment_id=payment_id, actor_user_id=admin.id, decision=decision,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await callback.answer(f"بررسی انجام نشد: {exc}", show_alert=True)
+        return
+    except Exception:
+        logger.exception("Channel payment review failed for payment %s", callback.data)
+        await callback.answer("خطای داخلی در بررسی پرداخت.", show_alert=True)
+        return
+    status_label = "تأیید شد" if decision == "verified" else "رد شد"
+    if callback.message:
+        current = callback.message.caption or callback.message.text or f"پرداخت #{payment_id}"
+        updated = f"{current}\n\n🛡 وضعیت نهایی: {status_label} توسط مدیر"
+        try:
+            if callback.message.photo or callback.message.document:
+                await callback.message.edit_caption(caption=updated, reply_markup=None)
+            else:
+                await callback.message.edit_text(updated, reply_markup=None)
+        except Exception:
+            logger.exception("Could not update payment report message %s", payment_id)
+    await callback.answer(f"پرداخت #{payment_id} {status_label}")
 
 @router.message(Command("payment_decide"))
 @router.message(Command("pack_payment_decide"))

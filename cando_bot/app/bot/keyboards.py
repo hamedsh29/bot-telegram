@@ -1,17 +1,18 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
 
 
-def main_menu() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📚 مشاهده دوره‌ها"), KeyboardButton(text="🛍 محصولات مستقل")],
-            [KeyboardButton(text="📝 ثبت‌نام"), KeyboardButton(text="🎯 تعیین سطح")],
-            [KeyboardButton(text="🎓 دوره‌های پیشنهادی من")],
-            [KeyboardButton(text="💳 وضعیت مالی"), KeyboardButton(text="🎧 محتوای آموزشی من")],
-            [KeyboardButton(text="🧠 ابزارهای زبان"), KeyboardButton(text="🎮 بازی و سرگرمی")],
-            [KeyboardButton(text="ℹ️ درباره کندو"), KeyboardButton(text="☎️ ارتباط با پشتیبانی")],
-        ], resize_keyboard=True,
-    )
+def main_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text="📚 مشاهده دوره‌ها"), KeyboardButton(text="🛍 محصولات مستقل")],
+        [KeyboardButton(text="📝 ثبت‌نام"), KeyboardButton(text="🎯 تعیین سطح")],
+        [KeyboardButton(text="🎓 دوره‌های پیشنهادی من")],
+        [KeyboardButton(text="💳 وضعیت مالی"), KeyboardButton(text="🎧 محتوای آموزشی من")],
+        [KeyboardButton(text="🧠 ابزارهای زبان"), KeyboardButton(text="🎮 بازی و سرگرمی")],
+        [KeyboardButton(text="ℹ️ درباره کندو"), KeyboardButton(text="☎️ ارتباط با پشتیبانی")],
+    ]
+    if is_admin:
+        rows.append([KeyboardButton(text="🛠 منوی مدیریت")])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
 def channel_keyboard(url: str | None = None) -> InlineKeyboardMarkup:
