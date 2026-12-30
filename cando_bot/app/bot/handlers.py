@@ -11,7 +11,7 @@ from app.bot.keyboards import (
     course_pagination_keyboard, main_menu, registration_courses_keyboard,
 )
 from app.config import settings
-from app.db.models import CourseOffering, Enrollment, LearningProduct, StudentProfile, User
+from app.db.models import CourseOffering, Enrollment, LearningProduct, PlacementTest, StudentProfile, User
 from app.services.catalog import get_course_offerings
 from app.services.registration import parse_registration_details
 from app.services.admin_enrollments import decide_enrollment, get_pending_enrollments
@@ -879,13 +879,25 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
             profile.father_mobile = data.get("father_mobile") or profile.father_mobile
         await session.commit()
         profile_id = profile.id
-        try:
-            placement = await request_placement_test(session, profile_id)
-            placement_id = placement.id
-            placement_exists = False
-        except ValueError:
-            placement_id = None
+        completed_placement = await session.scalar(
+            select(PlacementTest).where(
+                PlacementTest.student_id == profile_id,
+                PlacementTest.status == "completed",
+            ).order_by(PlacementTest.created_at.desc(), PlacementTest.id.desc())
+        )
+        if completed_placement:
+            placement_id = completed_placement.id
             placement_exists = True
+            placement_completed = True
+        else:
+            placement_completed = False
+            try:
+                placement = await request_placement_test(session, profile_id)
+                placement_id = placement.id
+                placement_exists = False
+            except ValueError:
+                placement_id = None
+                placement_exists = True
     await state.clear()
     summary = (
         "پروندهٔ شما ثبت شد.\n"
@@ -896,7 +908,9 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
         f"سرپرست: {data.get('guardian_name') or 'ثبت نشده'}\n"
         f"همراه سرپرست: {data.get('father_mobile') or 'ثبت نشده'}\n\n"
     )
-    if placement_exists:
+    if placement_completed:
+        summary += "نتیجهٔ تعیین سطح قبلاً ثبت شده است. برای دیدن دوره‌های متناسب، گزینهٔ «🎓 دوره‌های پیشنهادی من» را انتخاب کنید."
+    elif placement_exists:
         summary += "درخواست تعیین سطح فعال قبلی شما موجود است و برای پیگیری به واحد آموزش ارجاع شده است."
     else:
         summary += (
@@ -945,6 +959,126 @@ async def placement_request_start(message: Message) -> None:
         "وضعیت: در انتظار هماهنگی واحد آموزش.\n"
         "ثبت درخواست به‌معنای تعیین زمان قطعی آزمون نیست."
     )
+
+
+
+def _normalize_level(value: str) -> str:
+    digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+    normalized = value.translate(digits).lower()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in normalized).split())
+
+
+def _course_matches_level(course: CourseOffering, level: str) -> bool:
+    target = _normalize_level(level)
+    title = _normalize_level(course.title)
+    if not target or not title:
+        return False
+    return target in title or title in target
+
+
+def _placement_course_keyboard(courses) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"{course.title[:45]} · {course.sessions} جلسه",
+            callback_data=f"placement_course:{course.id}",
+        )]
+        for course in courses
+    ] + [[InlineKeyboardButton(text="☎️ راهنمایی واحد آموزش", callback_data="placement_course:support")]])
+
+
+@router.message(F.text == "🎓 دوره‌های پیشنهادی من")
+async def learner_recommended_courses(message: Message) -> None:
+    if not await membership_ok(message.bot, message.from_user.id):
+        await message.answer("برای استفاده از این بخش ابتدا عضویت کانال را تأیید کنید.",
+                             reply_markup=channel_keyboard(settings.required_channel_url or None))
+        return
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+        profile = await session.scalar(select(StudentProfile).where(StudentProfile.user_id == user.id)) if user else None
+        placement = await session.scalar(
+            select(PlacementTest).where(
+                PlacementTest.student_id == profile.id,
+                PlacementTest.status == "completed",
+            ).order_by(PlacementTest.created_at.desc(), PlacementTest.id.desc())
+        ) if profile else None
+        if placement is None:
+            await message.answer("هنوز نتیجهٔ نهایی تعیین سطح برای پروندهٔ شما ثبت نشده است. پس از تکمیل آزمون، پیشنهاد دوره‌ها در همین بخش نمایش داده می‌شود.")
+            return
+        courses = (await session.scalars(
+            select(CourseOffering).where(CourseOffering.is_active.is_(True)).order_by(CourseOffering.display_order, CourseOffering.id)
+        )).all()
+        matched = [course for course in courses if _course_matches_level(course, placement.recommended_level or "")]
+        level = placement.recommended_level or "ثبت‌نشده"
+    if not matched:
+        await message.answer(
+            f"سطح ثبت‌شدهٔ شما: {level}\n"
+            "برای این سطح هنوز دوره‌ای با نام‌گذاری قابل تطبیق در فهرست وجود ندارد. "
+            "برای جلوگیری از پیشنهاد اشتباه، انتخاب را به واحد آموزش ارجاع می‌دهیم.",
+            reply_markup=_placement_course_keyboard([]),
+        )
+        return
+    await message.answer(
+        f"سطح تأییدشدهٔ شما: {level}\n"
+        "دوره‌های منطبق با عنوان سطح ثبت‌شده را بررسی کنید و دورهٔ موردنظر را انتخاب کنید. "
+        "ثبت درخواست نهایی پس از انتخاب انجام می‌شود.",
+        reply_markup=_placement_course_keyboard(matched),
+    )
+
+
+@router.callback_query(F.data.startswith("placement_course:"))
+async def learner_choose_placement_course(callback: CallbackQuery) -> None:
+    action = callback.data.split(":", 1)[1]
+    if action == "support":
+        if callback.message:
+            await callback.message.answer("درخواست راهنمایی شما باید توسط واحد آموزش بررسی شود. لطفاً از بخش ارتباط با پشتیبانی پیام بگذارید.")
+        await callback.answer()
+        return
+    try:
+        course_id = int(action)
+    except ValueError:
+        await callback.answer("شناسهٔ دوره معتبر نیست.", show_alert=True)
+        return
+    if not await membership_ok(callback.bot, callback.from_user.id):
+        await callback.answer("ابتدا عضویت کانال را تأیید کنید.", show_alert=True)
+        return
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        profile = await session.scalar(select(StudentProfile).where(StudentProfile.user_id == user.id)) if user else None
+        placement = await session.scalar(
+            select(PlacementTest).where(
+                PlacementTest.student_id == profile.id,
+                PlacementTest.status == "completed",
+            ).order_by(PlacementTest.created_at.desc(), PlacementTest.id.desc())
+        ) if profile else None
+        course = await session.scalar(select(CourseOffering).where(
+            CourseOffering.id == course_id, CourseOffering.is_active.is_(True)
+        ))
+        if placement is None or course is None or not _course_matches_level(course, placement.recommended_level or ""):
+            await callback.answer("این دوره با نتیجهٔ تعیین سطح شما تطبیق ندارد یا دیگر فعال نیست.", show_alert=True)
+            return
+        existing = await session.scalar(select(Enrollment).where(
+            Enrollment.student_id == profile.id,
+            Enrollment.course_offering_id == course.id,
+            Enrollment.status.in_(["pending", "confirmed", "completed"]),
+        ))
+        if existing:
+            await callback.answer("برای این دوره درخواست فعال یا ثبت‌نام قبلی دارید.", show_alert=True)
+            return
+        enrollment = Enrollment(student_id=profile.id, course_offering_id=course.id, status="pending")
+        session.add(enrollment)
+        await session.commit()
+        enrollment_id = enrollment.id
+        course_title = course.title
+        price = course.price_irr
+    if callback.message:
+        await callback.message.answer(
+            "درخواست ثبت‌نام شما ثبت شد.\n"
+            f"شماره پیگیری: {enrollment_id}\n"
+            f"دوره: {course_title}\n"
+            f"شهریه: {_format_irr(price) if price else 'نیازمند استعلام'}\n"
+            "وضعیت: در انتظار بررسی واحد آموزش. ثبت درخواست به‌معنای قطعی‌شدن ثبت‌نام یا پرداخت نیست."
+        )
+    await callback.answer("درخواست ثبت شد")
 
 
 @router.message(F.text == "💳 وضعیت مالی")
