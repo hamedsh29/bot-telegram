@@ -10,7 +10,7 @@ The bot stores Telegram `file_id` and `file_unique_id` metadata rather than bina
 After the command, send one photo, video, audio file, voice message, video note, or document. Add the title/description in the Telegram caption. The association order is appended automatically.
 
 - `/media_list course COURSE_ID` or `/media_list product PRODUCT_ID`
-- `/media_off ASSOCIATION_ID` — soft-deactivates the association; it never deletes the asset or original Telegram file.
+- `/media_off course|product ASSOCIATION_ID` — soft-deactivates the association; it never deletes the asset or original Telegram file.
 
 ## Learner commands
 
@@ -26,3 +26,6 @@ After the command, send one photo, video, audio file, voice message, video note,
 The three new tables use PostgreSQL RLS. The bot accesses them server-side through its database connection; no permissive anon/authenticated policies are created. Historical associations are retained through soft deactivation.
 
 CandoPack remains an independent product. Telegram delivery of a file does not replace the physical 32GB flash drive or promise permanent offline playback; product fulfillment remains a separate order/fulfillment process.
+
+
+The admin dashboard includes a «مدیریت رسانه و محتوای آموزشی» shortcut that displays the command guide. Association IDs are scoped by target kind; always specify `course` or `product` when deactivating one.
