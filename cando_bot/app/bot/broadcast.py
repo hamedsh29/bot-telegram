@@ -99,7 +99,7 @@ async def register_broadcast_chat(message: Message) -> None:
         await message.reply("ثبت مقصد انجام نشد؛ دسترسی بات و وضعیت پایگاه داده بررسی شود.")
 
 
-@router.callback_query(F.data.startswith("broadcast:"))
+@router.callback_query(F.data.in_({"broadcast:users", "broadcast:channels", "broadcast:groups", "broadcast:chats", "broadcast:cancel"}))
 async def choose_broadcast_audience(callback: CallbackQuery, state: FSMContext) -> None:
     if not await _is_admin(callback.from_user.id):
         await callback.answer("فقط مدیر مجاز است.", show_alert=True)
