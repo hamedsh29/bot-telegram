@@ -1630,7 +1630,7 @@ async def teacher_attendance_session(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith("teacher_att_mark:"))
 async def teacher_attendance_mark(callback: CallbackQuery) -> None:
     try:
-        _, _, enrollment_raw, session_raw, status_raw = callback.data.split(":")
+        _, enrollment_raw, session_raw, status_raw = callback.data.split(":")
         enrollment_id, session_no, attended = int(enrollment_raw), int(session_raw), status_raw == "1"
     except (ValueError, TypeError):
         await callback.answer("درخواست نامعتبر است.", show_alert=True)
