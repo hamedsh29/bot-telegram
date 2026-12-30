@@ -35,6 +35,7 @@ def test_product_order_service_functions_are_async():
         product_orders.submit_manual_payment,
         product_orders.review_manual_payment,
         product_orders.list_pending_product_payments,
+        product_orders.list_pending_payments,
     ):
         assert inspect.iscoroutinefunction(function)
 
@@ -114,3 +115,112 @@ def test_absence_followup_service_checks_admin_or_support_role():
     source = Path("app/services/attendance.py").read_text(encoding="utf-8")
     assert "actor = await session.get(User, actor_user_id)" in source
     assert "actor.is_admin or actor.is_support" in source
+
+
+def test_payment_review_locks_invoice_and_prevents_verified_overpayment():
+    source = inspect.getsource(product_orders.review_manual_payment)
+    assert 'select(Invoice).where(' in source
+    assert '.with_for_update()' in source
+    assert 'verified_total' in source
+    assert 'int(verified_total or 0) > int(invoice.amount_irr)' in source
+    assert 'مجموع پرداخت‌های تأییدشده از مبلغ فاکتور بیشتر می‌شود' in source
+
+
+def test_payment_audit_does_not_store_tracking_code():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert '"tracking_code": payment.tracking_code' not in source
+    assert '"invoice_number": invoice_number' in source
+
+
+def test_course_invoice_payment_is_supported_and_separate_from_pack_checkout():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert 'invoice.enrollment_id is not None' in source
+    assert 'enrollment.status not in {"confirmed", "completed"}' in source
+    review = inspect.getsource(product_orders.review_manual_payment)
+    assert 'elif invoice.enrollment_id is not None' in review
+    assert 'This workflow only reviews independent product orders' not in review
+
+
+def test_pending_payment_queue_includes_course_and_product_invoices():
+    source = inspect.getsource(product_orders.list_pending_payments)
+    assert 'outerjoin(Enrollment' in source
+    assert 'outerjoin(ProductOrder' in source
+    assert 'StudentProfile.user_id' in source
+
+
+def test_course_invoice_issuance_is_admin_only_and_idempotent():
+    from app.services import course_invoices
+    source = inspect.getsource(course_invoices.issue_course_invoice)
+    assert 'actor is None or not actor.is_admin' in source
+    assert 'enrollment.status not in {"confirmed", "completed"}' in source
+    assert 'Invoice.enrollment_id == enrollment.id' in source
+    assert 'course.price_irr' in source
+    assert 'stage_notification(' in source
+
+
+def test_telegram_admin_has_course_invoice_command_and_unified_payment_queue():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("course_invoice")' in source
+    assert 'issue_course_invoice(' in source
+    assert 'list_pending_payments(session, limit=30)' in source
+    assert 'تمام پرداخت‌های در انتظار بررسی' in source
+
+
+def test_admin_payment_commands_keep_legacy_aliases_and_add_generic_names():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("payments")' in source
+    assert 'Command("pack_payments")' in source
+    assert 'Command("payment_decide")' in source
+    assert 'Command("pack_payment_decide")' in source
+
+
+def test_free_course_invoice_does_not_offer_payment_command():
+    from app.services import course_invoices
+    service = inspect.getsource(course_invoices.issue_course_invoice)
+    assert 'course.price_irr' in service
+    assert 'amount_irr > 0' in service
+    assert 'این دوره رایگان است و نیازی به پرداخت ندارد.' in service
+    from pathlib import Path
+    handler = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد."' in handler
+
+
+def test_payment_submission_audits_real_payment_id_and_blocks_duplicate_tracking():
+    source = inspect.getsource(product_orders.submit_manual_payment)
+    assert 'await session.flush()' in source
+    assert 'entity_id=str(payment.id)' in source
+    assert 'duplicate_tracking' in source
+    assert 'این کد رهگیری قبلاً برای همین فاکتور ثبت شده است' in source
+
+
+def test_refund_service_is_admin_only_full_refund_and_audited():
+    source = inspect.getsource(product_orders.record_payment_refund)
+    assert "actor is None or not actor.is_admin" in source
+    assert "PaymentStatus.VERIFIED.value" in source
+    assert "PaymentStatus.REFUNDED.value" in source
+    assert "payment.verified_by_user_id = actor_user_id" not in source
+    assert 'action="manual_payment_refunded"' in source
+    assert 'entity_id=str(payment.id)' in source
+    assert 'refund_scope' in source
+    assert "انتقال وجه خارج از بات انجام می‌شود" in source
+    assert "order.status == OrderStatus.PAID.value" in source
+    assert "order.status = OrderStatus.AWAITING_PAYMENT.value" in source
+    assert "Payment.status == PaymentStatus.VERIFIED.value" in source
+
+
+def test_refund_command_is_admin_scoped_and_explicit_about_external_transfer():
+    from pathlib import Path
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    assert 'Command("payment_refund")' in source
+    assert "record_payment_refund(" in source
+    assert "انتقال وجه توسط بات انجام نشده است" in source
+
+def test_course_refund_initializes_product_order_as_none():
+    source = inspect.getsource(product_orders.record_payment_refund)
+    assert 'owner_user_id = None' in source
+    assert 'order = None' in source
+    assert 'if invoice.product_order_id is not None:' in source
+    assert 'elif invoice.enrollment_id is not None:' in source
+    assert 'if order is not None and order.status == OrderStatus.PAID.value:' in source

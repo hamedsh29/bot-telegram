@@ -7,7 +7,7 @@ import logging
 from sqlalchemy import select
 
 from app.bot.keyboards import (
-    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, teacher_dashboard_keyboard, support_dashboard_keyboard, channel_keyboard,
+    admin_enrollments_keyboard, admin_students_pagination_keyboard, admin_dashboard_keyboard, teacher_dashboard_keyboard, support_dashboard_keyboard, social_media_dashboard_keyboard, channel_keyboard,
     course_pagination_keyboard, main_menu, registration_courses_keyboard,
 )
 from app.config import settings
@@ -22,13 +22,20 @@ from app.services.finance import get_user_financial_summary
 from app.services.attendance import (mark_attendance, get_course_attendance_report,
     list_pending_absence_followups, mark_absence_contacted)
 from app.services.reports import get_management_summary, get_finance_report, get_debtors_report
-from app.services.teacher_reports import set_teacher_access, submit_weekly_report, list_weekly_reports
+from app.services.teacher_reports import (set_teacher_access, submit_weekly_report, list_weekly_reports,
+    list_teacher_courses, assign_teacher_course, unassign_teacher_course)
 from datetime import date
 from app.services.product_orders import (
     create_product_order, submit_manual_payment, review_manual_payment,
-    list_pending_product_payments,
+    list_pending_product_payments, list_pending_payments, record_payment_refund,
 )
+from app.services.course_invoices import issue_course_invoice
+from app.services.imported_students import list_unlinked_imported_students, link_imported_student
 from app.db.session import SessionFactory
+from app.services.staff_tasks import (
+    create_staff_task, list_staff_tasks, list_all_staff_tasks, set_social_media_access,
+    update_staff_task_status,
+)
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -190,7 +197,7 @@ async def revoke_support_access(message: Message) -> None:
     await message.answer(f"دسترسی پشتیبانی کاربر {target_id} لغو شد.")
 
 
-async def _send_pending_enrollments(target, page: int = 1) -> None:
+async def _send_pending_enrollments(target, page: int = 1, *, support_readonly: bool = False) -> None:
     async with SessionFactory() as session:
         rows, total = await get_pending_enrollments(session, page=page, page_size=10)
     if not rows:
@@ -205,10 +212,21 @@ async def _send_pending_enrollments(target, page: int = 1) -> None:
             f"دوره: {course_title}\n"
             f"شهریه: {_format_irr(price_irr) if price_irr else 'نیازمند استعلام'}"
         )
-    await target.answer(
-        "\n\n".join(lines),
-        reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
-    )
+    if support_readonly:
+        pages = max(1, (total + 9) // 10)
+        navigation = []
+        if page > 1:
+            navigation.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"support_enrollments_page:{page - 1}"))
+        if page < pages:
+            navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"support_enrollments_page:{page + 1}"))
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[navigation]) if navigation else None
+        lines.append("نمایش پشتیبانی فقط‌خواندنی است؛ تأیید یا رد ثبت‌نام فقط در اختیار مدیر است.")
+        await target.answer("\n\n".join(lines), reply_markup=keyboard)
+    else:
+        await target.answer(
+            "\n\n".join(lines),
+            reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
+        )
 
 
 @router.message(Command("admin"))
@@ -255,24 +273,103 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             report = await get_finance_report(session)
         await message.answer(
             "💰 گزارش مالی کندو\n"
-            f"فاکتورهای دوره: {report['course_invoice_count']} | {_format_irr(report['course_invoice_total_irr'])}\n"
-            f"فاکتورهای محصولات: {report['product_invoice_count']} | {_format_irr(report['product_invoice_total_irr'])}\n"
+            f"فاکتورهای دوره: {report['course_invoice_count']} | مبلغ: {_format_irr(report['course_invoice_total_irr'])}\n"
+            f"مانده شهریه: {report['course_unpaid_invoice_count']} فاکتور | {_format_irr(report['course_outstanding_irr'])}\n"
+            f"فاکتورهای محصولات: {report['product_invoice_count']} | مبلغ: {_format_irr(report['product_invoice_total_irr'])}\n"
+            f"مانده محصولات: {report['product_unpaid_invoice_count']} فاکتور | {_format_irr(report['product_outstanding_irr'])}\n"
+            f"کل مانده قطعی: {report['unpaid_invoice_count']} فاکتور | {_format_irr(report['outstanding_irr'])}\n"
             f"پرداخت تأییدشده: {report['verified_payment_count']} | {_format_irr(report['verified_payment_irr'])}\n"
             f"در انتظار بررسی: {report['pending_payment_count']} | {_format_irr(report['pending_payment_irr'])}\n"
-            f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {_format_irr(report['refunded_payment_irr'])}"
+            f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {report['refunded_payment_count']} مورد، {_format_irr(report['refunded_payment_irr'])}"
         )
     elif action == "debtors":
-        await message.answer("گزارش بدهکاران: /debtors\nگزارش تفکیکی مالی: /finance_report")
+        async with SessionFactory() as session:
+            report = await get_debtors_report(session, limit=10, offset=0)
+        lines = [
+            "📉 فاکتورهای دارای مانده قطعی",
+            f"تعداد: {report['invoice_count']} | مجموع مانده: {_format_irr(report['outstanding_irr'])}",
+            "پرداخت‌های در انتظار بررسی از بدهی قطعی کسر نشده‌اند.",
+            "",
+        ]
+        for item in report["rows"]:
+            invoice = item["invoice"]
+            lines.append(
+                f"{invoice.invoice_number} | {item['full_name']} | "
+                f"مانده: {_format_irr(item['balance_irr'])}"
+            )
+        if report["total_pages"] > 1:
+            lines.append("\nبرای ادامه فهرست: /debtors 2")
+        await message.answer("\n".join(lines))
     elif action == "placement":
-        await message.answer("مدیریت درخواست‌های تعیین سطح: /placement\nثبت نتیجه تعیین سطح: /placement_decide")
+        async with SessionFactory() as session:
+            rows, total = await list_placement_requests(session, page=1, page_size=10)
+        if not rows:
+            await message.answer("درخواست تعیین سطحِ باز برای بررسی وجود ندارد.")
+        else:
+            lines = [f"🎯 درخواست‌های تعیین سطح | {total} مورد", ""]
+            for item, full_name, mobile, telegram_id in rows:
+                lines.append(
+                    f"#{item.id} | {full_name} | {mobile} | وضعیت: {item.status}\n"
+                    f"تغییر وضعیت: /placement_decide {item.id} <scheduled|in_progress|cancelled>"
+                )
+            lines.append("برای ثبت نتیجه: /placement_decide <شناسه> completed <نمره ۰ تا ۱۰۰> <سطح>")
+            await message.answer("\n\n".join(lines))
     elif action == "teachers":
-        await message.answer("گزارش‌های هفتگی مدرسان: /teacher_reports")
+        async with SessionFactory() as session:
+            rows = await list_weekly_reports(session, limit=10)
+        if not rows:
+            await message.answer("هنوز گزارش هفتگی مدرسی ثبت نشده است.")
+        else:
+            lines = ["🧑‍🏫 ۱۰ گزارش هفتگی اخیر"]
+            for report, telegram_id, course_title in rows:
+                lines.append(
+                    f"#{report.id} | مدرس: {telegram_id} | دوره: {course_title}\n"
+                    f"هفته: {report.week_start} | جلسات: {report.sessions_held} | "
+                    f"حاضر: {report.present_count} | غایب: {report.absent_count}"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "absence":
-        await message.answer("غیبت‌های نیازمند پیگیری: /absence_followups")
+        async with SessionFactory() as session:
+            rows = await list_pending_absence_followups(session, limit=20)
+        if not rows:
+            await message.answer("غیبتِ در انتظار پیگیری وجود ندارد.")
+        else:
+            lines = ["📞 غیبت‌های نیازمند پیگیری"]
+            for case, session_no, enrollment_id, full_name, mobile, course_title, telegram_id in rows:
+                lines.append(
+                    f"#{case.id} | {full_name} | {course_title} | جلسه {session_no}\n"
+                    f"ثبت نتیجه: /absence_contacted {case.id} توضیح تماس"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "product_payments":
-        await message.answer("پرداخت‌های محصولات مستقل: /pack_payments")
+        async with SessionFactory() as session:
+            rows = await list_pending_payments(session, limit=10)
+        if not rows:
+            await message.answer("پرداختی در انتظار بررسی نیست.")
+        else:
+            lines = ["💳 پرداخت‌های دوره‌ها و محصولات مستقل"]
+            for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
+                source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
+                lines.append(
+                    f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
+                    f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
+                    f"تأیید: /payment_decide {payment.id} verified | "
+                    f"رد: /payment_decide {payment.id} rejected"
+                )
+            await message.answer("\n\n".join(lines))
     elif action == "attendance":
-        await message.answer("گزارش حضور و غیاب: /attendance_report\nثبت حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+        async with SessionFactory() as session:
+            courses = (await session.scalars(
+                select(CourseOffering).where(CourseOffering.is_active.is_(True))
+                .order_by(CourseOffering.title).limit(20)
+            )).all()
+        if not courses:
+            await message.answer("دوره فعالی برای گزارش حضور و غیاب وجود ندارد.")
+        else:
+            lines = ["📅 برای مشاهده گزارش حضور و غیاب، شناسه دوره را انتخاب کنید:"]
+            lines.extend(f"دوره #{course.id}: {course.title} — /attendance_report {course.id}" for course in courses)
+            lines.append("ثبت دستی حضور: /attendance <شناسه ثبت‌نام> <شماره جلسه> <present|absent>")
+            await message.answer("\n".join(lines))
     else:
         await callback.answer("گزینه ناشناخته است.", show_alert=True)
         return
@@ -959,20 +1056,51 @@ async def pay_product_invoice(message: Message) -> None:
                 logger.exception("Could not deliver payment receipt notification to admin %s", admin_id)
 
 
+@router.message(Command("course_invoice"))
+async def admin_issue_course_invoice(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        await message.answer("قالب: /course_invoice <شناسه ثبت‌نام تأییدشده>")
+        return
+    try:
+        enrollment_id = int(parts[1])
+        async with SessionFactory() as session:
+            invoice = await issue_course_invoice(
+                session, enrollment_id=enrollment_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"صدور فاکتور انجام نشد: {exc}")
+        return
+    payment_line = (
+        f"پرداخت زبان‌آموز: /pay_invoice {invoice.invoice_number} <مبلغ به ریال>"
+        if invoice.amount_irr > 0 else "این دوره رایگان است و نیازی به پرداخت ندارد."
+    )
+    await message.answer(
+        f"فاکتور دوره آماده است.\nشماره: {invoice.invoice_number}\n"
+        f"مبلغ: {_format_irr(invoice.amount_irr)}\n{payment_line}"
+    )
+
+
+@router.message(Command("payments"))
 @router.message(Command("pack_payments"))
 async def admin_pack_payments(message: Message) -> None:
     if await _admin_user(message.from_user.id) is None:
         await message.answer("دسترسی غیرمجاز است.")
         return
     async with SessionFactory() as session:
-        rows = await list_pending_product_payments(session, limit=30)
+        rows = await list_pending_payments(session, limit=30)
     if not rows:
-        await message.answer("پرداخت مستقلی در انتظار بررسی نیست.")
+        await message.answer("پرداختی در انتظار بررسی نیست.")
         return
-    lines = ["پرداخت‌های مستقل در انتظار بررسی:"]
-    for payment, invoice_no, order_no, user_id, telegram_id in rows:
+    lines = ["تمام پرداخت‌های در انتظار بررسی (دوره و محصول مستقل):"]
+    for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
+        source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
         lines.append(
-            f"پرداخت #{payment.id} | فاکتور {invoice_no} | سفارش {order_no}\n"
+            f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
             f"مبلغ: {_format_irr(payment.amount_irr)} | کاربر: {telegram_id}\n"
             f"رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
             f"تأیید: /pack_payment_decide {payment.id} verified\n"
@@ -981,6 +1109,7 @@ async def admin_pack_payments(message: Message) -> None:
     await message.answer("\n\n".join(lines))
 
 
+@router.message(Command("payment_decide"))
 @router.message(Command("pack_payment_decide"))
 async def admin_pack_payment_decide(message: Message) -> None:
     admin = await _admin_user(message.from_user.id)
@@ -1008,6 +1137,38 @@ async def admin_pack_payment_decide(message: Message) -> None:
         await message.answer("خطای داخلی هنگام بررسی پرداخت رخ داد.")
         return
     await message.answer(f"پرداخت #{payment.id} بررسی شد: {payment.status}")
+
+
+@router.message(Command("payment_refund"))
+async def admin_record_payment_refund(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 2:
+        await message.answer(
+            "قالب: /payment_refund <شناسه پرداخت> [دلیل]\n"
+            "فقط پس از انجام واقعی انتقال وجه بازگشت، سابقه آن را ثبت کنید."
+        )
+        return
+    try:
+        payment_id = int(parts[1])
+        reason = parts[2] if len(parts) > 2 else None
+        async with SessionFactory() as session:
+            payment, _ = await record_payment_refund(
+                session, payment_id=payment_id, actor_user_id=admin.id, reason=reason,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"ثبت بازپرداخت انجام نشد: {exc}")
+        return
+    except Exception:
+        await message.answer("خطای داخلی هنگام ثبت بازپرداخت رخ داد.")
+        return
+    await message.answer(
+        f"سابقه بازپرداخت کامل پرداخت #{payment.id} به مبلغ "
+        f"{_format_irr(payment.amount_irr)} ثبت شد. انتقال وجه توسط بات انجام نشده است."
+    )
 
 
 @router.message(Command("attendance"))
@@ -1124,7 +1285,10 @@ async def admin_finance_report(message: Message) -> None:
         f"پرداخت تأییدشده: {report['verified_payment_count']} مورد | {_format_irr(report['verified_payment_irr'])}\n"
         f"در انتظار بررسی: {report['pending_payment_count']} مورد | {_format_irr(report['pending_payment_irr'])}\n"
         f"پرداخت ردشده: {report['rejected_payment_count']} مورد\n"
-        f"مبلغ بازپرداخت‌شده: {_format_irr(report['refunded_payment_irr'])}\n\n"
+        f"بازپرداخت ثبت‌شده: {report['refunded_payment_count']} مورد | {_format_irr(report['refunded_payment_irr'])}\n"
+        f"فاکتورهای دارای مانده: {report['unpaid_invoice_count']} مورد | {_format_irr(report['outstanding_irr'])}\n"
+        f"مانده شهریه: {report['course_unpaid_invoice_count']} فاکتور | {_format_irr(report['course_outstanding_irr'])}\n"
+        f"مانده محصولات: {report['product_unpaid_invoice_count']} فاکتور | {_format_irr(report['product_outstanding_irr'])}\n\n"
         "تمام مبالغ به ریال هستند. این گزارش مجموع فاکتورها، سفارش‌ها و پرداخت‌ها را جداگانه نشان می‌دهد؛ "
         "بنابراین این ارقام نباید با یکدیگر جمع شوند."
     )
@@ -1182,6 +1346,78 @@ async def admin_debtors_report(message: Message) -> None:
         await message.answer(f"برای صفحه قبل: /debtors {page - 1}")
 
 
+@router.message(Command("imported_students"))
+async def admin_imported_students(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی به پرونده‌های واردشده مجاز نیست.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    try:
+        page = int(parts[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))) if len(parts) > 1 else 1
+        async with SessionFactory() as session:
+            report = await list_unlinked_imported_students(session, page=page, page_size=10)
+    except ValueError:
+        await message.answer("شماره صفحه نامعتبر است. نمونه: /imported_students 2")
+        return
+    lines = [
+        f"پرونده‌های واردشده و هنوز متصل‌نشده | صفحه {page} از {report['total_pages']}",
+        f"تعداد باقی‌مانده: {report['total']}",
+        "برای اتصال، ابتدا شناسه تلگرام را با خود هنرجو تطبیق دهید؛ شماره همراه فقط چهار رقم آخر نمایش داده می‌شود.",
+        "",
+    ]
+    for item in report["rows"]:
+        mobile = (item.student_mobile or "").strip()
+        masked_mobile = f"***{mobile[-4:]}" if mobile else "ثبت نشده"
+        lines.append(
+            f"پرونده واردشده #{item.id} | ردیف منبع {item.source_row_number}\n"
+            f"نام: {item.full_name or 'ثبت نشده'} | همراه: {masked_mobile}\n"
+            f"کد ملی: {'ثبت شده' if item.national_code else 'ثبت نشده'}"
+        )
+    if not report["rows"]:
+        lines.append("پرونده متصل‌نشده‌ای باقی نمانده است.")
+    if page < report["total_pages"]:
+        lines.append(f"صفحه بعد: /imported_students {page + 1}")
+    await message.answer("\n\n".join(lines))
+
+
+@router.message(Command("imported_link"))
+async def admin_link_imported_student(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("اتصال پرونده واردشده فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer(
+            "قالب: /imported_link <شناسه پرونده واردشده> <شناسه تلگرام>\n"
+            "کاربر مقصد باید قبلاً /start را اجرا کرده باشد."
+        )
+        return
+    try:
+        imported_id = int(parts[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+        telegram_id = int(parts[2].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
+        if imported_id < 1 or telegram_id < 1:
+            raise ValueError("شناسه‌ها باید مثبت باشند.")
+        async with SessionFactory() as session:
+            item, profile = await link_imported_student(
+                session,
+                imported_student_id=imported_id,
+                telegram_id=telegram_id,
+                actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"اتصال انجام نشد: {exc}")
+        return
+    except Exception:
+        await message.answer("خطای داخلی هنگام اتصال پرونده رخ داد؛ هیچ تأیید موفقیتی ثبت نشده است.")
+        return
+    await message.answer(
+        f"پرونده واردشده #{item.id} به پرونده زبان‌آموز #{profile.id} متصل شد.\n"
+        "اتصال با اقدام صریح مدیر انجام شد و در گزارش ممیزی ثبت شده است."
+    )
+
+
 @router.message(Command("teacher_access"))
 async def admin_teacher_access(message: Message) -> None:
     admin = await _admin_user(message.from_user.id)
@@ -1200,6 +1436,52 @@ async def admin_teacher_access(message: Message) -> None:
         await message.answer(f"تغییر دسترسی انجام نشد: {exc}")
         return
     await message.answer(f"دسترسی مدرس برای کاربر {user.telegram_id}: {'فعال' if user.is_teacher else 'غیرفعال'}")
+
+
+@router.message(Command("teacher_assign"))
+async def admin_teacher_assign_course(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer("قالب: /teacher_assign <شناسه تلگرام مدرس> <شناسه دوره>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        teacher_id, course_id = int(parts[1].translate(digits)), int(parts[2].translate(digits))
+        async with SessionFactory() as session:
+            await assign_teacher_course(
+                session, teacher_telegram_id=teacher_id, course_id=course_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError) as exc:
+        await message.answer(f"اختصاص دوره انجام نشد: {exc}")
+        return
+    await message.answer(f"دوره #{course_id} به مدرس {teacher_id} اختصاص داده شد.")
+
+
+@router.message(Command("teacher_unassign"))
+async def admin_teacher_unassign_course(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3:
+        await message.answer("قالب: /teacher_unassign <شناسه تلگرام مدرس> <شناسه دوره>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        teacher_id, course_id = int(parts[1].translate(digits)), int(parts[2].translate(digits))
+        async with SessionFactory() as session:
+            removed = await unassign_teacher_course(
+                session, teacher_telegram_id=teacher_id, course_id=course_id, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError) as exc:
+        await message.answer(f"لغو تخصیص دوره انجام نشد: {exc}")
+        return
+    await message.answer("تخصیص دوره لغو شد." if removed else "این دوره قبلاً به این مدرس اختصاص نداشته است.")
 
 
 @router.message(Command("teacher"))
@@ -1227,7 +1509,15 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
                 "/teacher_report <شناسه دوره> <تاریخ شروع هفته YYYY-MM-DD> <جلسات> <حاضر> <غایب> | <مباحث> | <چالش‌ها>"
             )
         elif action == "courses":
-            await callback.message.answer("برای مشاهده دوره‌های فعال از /courses استفاده کنید. شناسه دوره در گزارش هفتگی لازم است.")
+            async with SessionFactory() as session:
+                courses = await list_teacher_courses(session, user.id)
+            if not courses:
+                await callback.message.answer("هنوز دوره‌ای به حساب شما اختصاص داده نشده است. با مدیر کندو هماهنگ کنید.")
+            else:
+                lines = ["📚 دوره‌های اختصاص‌یافته به شما:"]
+                lines.extend(f"#{course.id} | {course.title}" for course in courses)
+                lines.append("برای ثبت گزارش از شناسه یکی از همین دوره‌ها استفاده کنید.")
+                await callback.message.answer("\n".join(lines))
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
@@ -1260,10 +1550,202 @@ async def support_dashboard_action(callback: CallbackQuery) -> None:
                     lines.append(f"پیگیری #{case.id} | {full_name} | جلسه {session_no} | {course_title}\nثبت نتیجه: /absence_contacted {case.id} توضیح تماس")
                 await callback.message.answer("\n\n".join(lines))
         elif action == "enrollments":
-            await _send_pending_enrollments(callback.message)
+            await _send_pending_enrollments(callback.message, support_readonly=True)
+        elif action == "tasks":
+            await _send_staff_tasks(callback.message, (await _current_user_id(callback.from_user.id)), "support")
         else:
             await callback.answer("گزینه ناشناخته است.", show_alert=True)
             return
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("support_enrollments_page:"))
+async def support_enrollments_page(callback: CallbackQuery) -> None:
+    if await _support_user(callback.from_user.id) is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        page = int(callback.data.split(":", 1)[1])
+        if page < 1:
+            raise ValueError
+    except ValueError:
+        await callback.answer("شماره صفحه نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await _send_pending_enrollments(callback.message, page=page, support_readonly=True)
+    await callback.answer()
+
+
+async def _send_staff_tasks(target, user_id: int, category: str) -> None:
+    async with SessionFactory() as session:
+        tasks = await list_staff_tasks(session, user_id=user_id, category=category)
+    label = "وظایف پشتیبانی" if category == "support" else "وظایف شبکه‌های اجتماعی"
+    if not tasks:
+        await target.answer(f"در حال حاضر وظیفه فعالی در بخش {label} برای شما ثبت نشده است.")
+        return
+    lines = [f"🗂 {label}"]
+    for task in tasks:
+        due = task.due_at.strftime("%Y-%m-%d") if task.due_at else "بدون سررسید"
+        lines.append(
+            f"#{task.id} | {task.title}\n{task.description}\n"
+            f"وضعیت: {task.status} | سررسید: {due}\n"
+            f"شروع: /task_start {task.id} | تکمیل: /task_done {task.id} | نتیجه"
+        )
+    await target.answer("\n\n".join(lines))
+
+
+@router.message(Command("social_media_access"))
+async def admin_social_media_access(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("این عملیات فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 3 or parts[2] not in {"on", "off"}:
+        await message.answer("قالب: /social_media_access <شناسه تلگرام> <on|off>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            user = await set_social_media_access(
+                session, telegram_id=int(parts[1].translate(digits)),
+                enabled=parts[2] == "on", actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"تغییر دسترسی انجام نشد: {exc}")
+        return
+    await message.answer(f"دسترسی وظایف شبکه‌های اجتماعی برای کاربر {user.telegram_id}: {'فعال' if user.is_social_media else 'غیرفعال'}")
+
+
+@router.message(Command("staff_task"))
+async def admin_create_staff_task(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("ایجاد وظیفه فقط برای مدیر مجاز است.")
+        return
+    chunks = (message.text or "").split("|", maxsplit=2)
+    head = chunks[0].split()
+    if len(head) != 3 or len(chunks) != 3:
+        await message.answer(
+            "قالب: /staff_task <support|social_media> <شناسه تلگرام مسئول> | <عنوان> | <شرح وظیفه>"
+        )
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            task = await create_staff_task(
+                session, category=head[1], assigned_telegram_id=int(head[2].translate(digits)),
+                title=chunks[1], description=chunks[2], actor_user_id=admin.id,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"وظیفه ایجاد نشد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} در بخش {'پشتیبانی' if task.category == 'support' else 'شبکه‌های اجتماعی'} ثبت و به مسئول مربوطه اعلان شد.")
+
+
+@router.message(Command("staff_tasks"))
+async def admin_staff_tasks(message: Message) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await message.answer("فهرست وظایف کارکنان فقط برای مدیر مجاز است.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or parts[1] not in {"support", "social_media"}:
+        await message.answer("قالب: /staff_tasks <support|social_media>")
+        return
+    async with SessionFactory() as session:
+        rows = await list_all_staff_tasks(
+            session, actor_user_id=admin.id, category=parts[1], limit=50
+        )
+    label = "پشتیبانی" if parts[1] == "support" else "شبکه‌های اجتماعی"
+    if not rows:
+        await message.answer(f"وظیفه‌ای در بخش {label} ثبت نشده است.")
+        return
+    lines = [f"وظایف بخش {label}:"]
+    for task, telegram_id in rows:
+        lines.append(
+            f"#{task.id} | مسئول: {telegram_id} | وضعیت: {task.status}\n"
+            f"{task.title}\n{task.description}"
+        )
+    await message.answer("\n\n".join(lines))
+
+
+@router.message(Command("task_start"))
+async def staff_task_start(message: Message) -> None:
+    parts = (message.text or "").split()
+    if len(parts) != 2:
+        await message.answer("قالب: /task_start <شناسه وظیفه>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+            if user is None:
+                raise LookupError("ابتدا /start را اجرا کنید.")
+            task = await update_staff_task_status(
+                session, task_id=int(parts[1].translate(digits)),
+                actor_user_id=user.id, status="in_progress",
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"وضعیت وظیفه تغییر نکرد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} به وضعیت «در حال انجام» تغییر کرد.")
+
+
+@router.message(Command("task_done"))
+async def staff_task_done(message: Message) -> None:
+    chunks = (message.text or "").split("|", maxsplit=1)
+    head = chunks[0].split()
+    if len(head) != 2 or len(chunks) != 2:
+        await message.answer("قالب: /task_done <شناسه وظیفه> | <نتیجه یا توضیح انجام کار>")
+        return
+    try:
+        digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+            if user is None:
+                raise LookupError("ابتدا /start را اجرا کنید.")
+            task = await update_staff_task_status(
+                session, task_id=int(head[1].translate(digits)),
+                actor_user_id=user.id, status="completed", completion_note=chunks[1],
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await message.answer(f"تکمیل وظیفه انجام نشد: {exc}")
+        return
+    await message.answer(f"وظیفه #{task.id} تکمیل شد و نتیجه ثبت شد.")
+
+
+async def _current_user_id(telegram_id: int) -> int:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None:
+            raise LookupError("ابتدا /start را اجرا کنید.")
+        return user.id
+
+
+@router.message(Command("social_media"))
+async def social_media_panel(message: Message) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
+    if user is None or not (user.is_admin or user.is_social_media):
+        await message.answer("دسترسی پنل شبکه‌های اجتماعی برای این حساب فعال نیست.")
+        return
+    await message.answer("📣 پنل مستقل شبکه‌های اجتماعی کندو", reply_markup=social_media_dashboard_keyboard())
+
+
+@router.callback_query(F.data.startswith("social_media_dashboard:"))
+async def social_media_dashboard_action(callback: CallbackQuery) -> None:
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+    if user is None or not (user.is_admin or user.is_social_media):
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    action = callback.data.split(":", 1)[1]
+    if action == "tasks" and callback.message:
+        await _send_staff_tasks(callback.message, user.id, "social_media")
+    elif action != "tasks":
+        await callback.answer("گزینه ناشناخته است.", show_alert=True)
+        return
     await callback.answer()
 
 

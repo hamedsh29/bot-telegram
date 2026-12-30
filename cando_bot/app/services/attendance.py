@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import AbsenceFollowUp, Attendance, AuditLog, CourseOffering, Enrollment, StudentProfile, User
+from app.db.models import AbsenceFollowUp, Attendance, AuditLog, CourseOffering, Enrollment, StudentProfile, TeacherCourseAssignment, User
 from app.services.notification_outbox import stage_notification
 
 
@@ -48,6 +48,9 @@ async def mark_attendance(
     if not isinstance(attended, bool):
         raise ValueError("attended must be a boolean")
 
+    actor = await session.get(User, actor_user_id)
+    if actor is None:
+        raise PermissionError("حساب ثبت‌کننده حضور و غیاب معتبر نیست.")
     enrollment = await session.scalar(
         select(Enrollment).where(Enrollment.id == enrollment_id).with_for_update()
     )
@@ -63,6 +66,15 @@ async def mark_attendance(
         raise LookupError("Course offering not found")
     if course.sessions and session_number > course.sessions:
         raise ValueError(f"session number cannot exceed course sessions ({course.sessions})")
+    if not actor.is_admin:
+        if not actor.is_teacher:
+            raise PermissionError("ثبت حضور و غیاب فقط برای مدیر یا مدرس مجاز است.")
+        assignment = await session.scalar(select(TeacherCourseAssignment.id).where(
+            TeacherCourseAssignment.teacher_user_id == actor_user_id,
+            TeacherCourseAssignment.course_offering_id == course.id,
+        ))
+        if assignment is None:
+            raise PermissionError("این دوره به حساب مدرس اختصاص داده نشده است.")
 
     record = await session.scalar(
         select(Attendance)

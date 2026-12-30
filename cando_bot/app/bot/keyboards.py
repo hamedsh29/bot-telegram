@@ -130,4 +130,11 @@ def support_dashboard_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📞 غیبت‌های نیازمند پیگیری", callback_data="support_dashboard:absence")],
         [InlineKeyboardButton(text="📋 درخواست‌های ثبت‌نام", callback_data="support_dashboard:enrollments")],
+        [InlineKeyboardButton(text="🗂 وظایف اختصاصی پشتیبانی", callback_data="support_dashboard:tasks")],
+    ])
+
+
+def social_media_dashboard_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📣 وظایف شبکه‌های اجتماعی", callback_data="social_media_dashboard:tasks")],
     ])

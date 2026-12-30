@@ -45,6 +45,9 @@ async def decide_enrollment(
 ):
     if decision not in ALLOWED_DECISIONS:
         raise ValueError("Unsupported enrollment decision")
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("فقط مدیر می‌تواند درخواست ثبت‌نام را تأیید یا رد کند.")
     enrollment = await session.scalar(
         select(Enrollment).where(Enrollment.id == enrollment_id).with_for_update()
     )
