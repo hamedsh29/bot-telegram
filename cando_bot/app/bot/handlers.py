@@ -63,6 +63,11 @@ class AbsenceFollowUpStates(StatesGroup):
     contact_note = State()
 
 
+class PlacementResultStates(StatesGroup):
+    score = State()
+    level = State()
+
+
 async def membership_ok(bot, telegram_id: int) -> bool:
     try:
         member = await bot.get_chat_member(settings.required_channel_id, telegram_id)
@@ -330,7 +335,9 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
                 ])
                 keyboard_rows.append([
                     InlineKeyboardButton(text=f"✖️ لغو درخواست #{item.id}",
-                        callback_data=f"admin_placement_status:cancelled:{item.id}")
+                        callback_data=f"admin_placement_status:cancelled:{item.id}"),
+                    InlineKeyboardButton(text=f"📝 ثبت نتیجه #{item.id}",
+                        callback_data=f"admin_placement_result:{item.id}")
                 ])
             lines.append("برای ثبت نمره و سطح نهایی، از گردش‌کار ثبت نتیجه استفاده می‌شود.")
             await message.answer("\n\n".join(lines),
@@ -1178,6 +1185,91 @@ async def admin_placement_status_action(callback: CallbackQuery) -> None:
             f"وضعیت درخواست تعیین سطح #{item.id}: {labels.get(item.status, item.status)}"
         )
     await callback.answer("وضعیت ثبت شد")
+
+
+@router.callback_query(F.data.startswith("admin_placement_result:"))
+async def admin_placement_result_start(callback: CallbackQuery, state: FSMContext) -> None:
+    admin = await _admin_user(callback.from_user.id)
+    if admin is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        test_id = int(callback.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await callback.answer("شناسه درخواست نامعتبر است.", show_alert=True)
+        return
+    async with SessionFactory() as session:
+        item = await session.get(PlacementTest, test_id)
+    if item is None or item.status in {"completed", "cancelled"}:
+        await callback.answer("این درخواست پیدا نشد یا بسته شده است.", show_alert=True)
+        return
+    await state.clear()
+    await state.update_data(placement_test_id=test_id)
+    await state.set_state(PlacementResultStates.score)
+    if callback.message:
+        await callback.message.answer(
+            f"ثبت نتیجه درخواست تعیین سطح #{test_id}\n"
+            "نمره را از ۰ تا ۱۰۰ ارسال کنید. برای لغو، /cancel را بفرستید."
+        )
+    await callback.answer()
+
+
+@router.message(PlacementResultStates.score)
+async def admin_placement_result_score(message: Message, state: FSMContext) -> None:
+    raw = (message.text or "").strip()
+    normalized = raw.translate(str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+    )).replace("٫", ".")
+    try:
+        score = float(normalized)
+        if not 0 <= score <= 100:
+            raise ValueError
+    except ValueError:
+        await message.answer("نمره معتبر نیست. عددی بین ۰ تا ۱۰۰ وارد کنید.")
+        return
+    await state.update_data(placement_score=score)
+    await state.set_state(PlacementResultStates.level)
+    await message.answer("سطح پیشنهادی را دقیقاً وارد کنید (مثلاً Starter یا Pre-Intermediate).")
+
+
+@router.message(PlacementResultStates.level)
+async def admin_placement_result_level(message: Message, state: FSMContext) -> None:
+    level = (message.text or "").strip()
+    if not level or len(level) > 100:
+        await message.answer("نام سطح باید بین ۱ تا ۱۰۰ نویسه باشد. دوباره ارسال کنید.")
+        return
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await state.clear()
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    data = await state.get_data()
+    test_id = data.get("placement_test_id")
+    score = data.get("placement_score")
+    if not isinstance(test_id, int) or score is None:
+        await state.clear()
+        await message.answer("اطلاعات این فرایند ناقص است. از داشبورد مدیریت دوباره شروع کنید.")
+        return
+    try:
+        async with SessionFactory() as session:
+            item = await decide_placement_test(
+                session, test_id, status="completed", actor_user_id=admin.id,
+                score=score, recommended_level=level,
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await state.clear()
+        await message.answer(f"ثبت نتیجه انجام نشد: {exc}")
+        return
+    except Exception:
+        logger.exception("Placement result workflow failed")
+        await state.clear()
+        await message.answer("خطای داخلی هنگام ثبت نتیجه رخ داد.")
+        return
+    await state.clear()
+    await message.answer(
+        f"نتیجه درخواست #{item.id} ثبت شد.\n"
+        f"نمره: {score:g} از ۱۰۰\nسطح پیشنهادی: {level}"
+    )
 
 
 @router.message(Command("placement_decide"))
