@@ -208,7 +208,7 @@ async def grant_support_access(message: Message) -> None:
     async with SessionFactory() as session:
         target = await session.scalar(select(User).where(User.telegram_id == target_id))
         if target is None:
-            await message.answer("کاربر ابتدا باید یک‌بار /start را اجرا کند.")
+            await message.answer("کاربر ابتدا باید بات را از دکمهٔ «شروع» فعال کند.")
             return
         target.is_support = True
         from app.db.models import AuditLog
@@ -354,7 +354,7 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
     elif action == "students":
         await state.clear()
         await state.set_state(StudentSearchStates.query)
-        await message.answer("عبارت جست‌وجو را ارسال کنید: نام، شماره همراه یا کد ملی. برای لغو /cancel را بفرستید.")
+        await message.answer("عبارت جست‌وجو را ارسال کنید: نام، شماره همراه یا کد ملی. برای انصراف از دکمهٔ «لغو» استفاده کنید.")
     elif action == "management":
         async with SessionFactory() as session:
             summary = await get_management_summary(session)
@@ -659,7 +659,7 @@ async def admin_student_edit_start(callback: CallbackQuery, state: FSMContext) -
         "۴) همراه پدر/سرپرست (برای خالی‌کردن: -)\n۵) یادداشت (برای خالی‌کردن: -)\n\n"
         f"مقادیر فعلی:\n{profile.full_name}\n{profile.mobile}\n"
         f"{profile.national_code or '-'}\n{profile.father_mobile or '-'}\n{profile.notes or '-'}\n\n"
-        "برای لغو /cancel را بفرستید."
+        "برای انصراف از دکمهٔ «لغو» استفاده کنید."
     )
     await callback.answer()
 
@@ -673,7 +673,7 @@ async def admin_student_edit_save(message: Message, state: FSMContext) -> None:
         return
     values = (message.text or "").splitlines()
     if len(values) != 5:
-        await message.answer("لطفاً اطلاعات را دقیقاً در ۵ خط ارسال کنید. برای لغو /cancel را بفرستید.")
+        await message.answer("لطفاً اطلاعات را دقیقاً در ۵ خط ارسال کنید. برای انصراف از دکمهٔ «لغو» استفاده کنید.")
         return
     full_name, mobile, national_code, father_mobile, notes = [v.strip() for v in values]
     try:
@@ -710,7 +710,7 @@ async def admin_student_search_start(message: Message, state: FSMContext) -> Non
     await state.set_state(StudentSearchStates.query)
     await message.answer(
         "عبارت جست‌وجو را ارسال کنید: نام یا بخشی از نام، شماره همراه یا کد ملی.\n"
-        "برای خروج /cancel را بفرستید."
+        "برای خروج از دکمهٔ «لغو» استفاده کنید."
     )
 
 
@@ -1003,7 +1003,7 @@ async def registration_father_mobile(message: Message, state: FSMContext) -> Non
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         if user is None or user.status != "active":
-            await message.answer("حساب کاربری فعال پیدا نشد. ابتدا /start را اجرا کنید.")
+            await message.answer("حساب کاربری فعال پیدا نشد. ابتدا از دکمهٔ «شروع» استفاده کنید.")
             await state.clear()
             return
         profile = await session.scalar(select(StudentProfile).where(StudentProfile.user_id == user.id))
@@ -1244,7 +1244,7 @@ async def student_financial_status(message: Message) -> None:
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
         if user is None:
-            await message.answer("حساب کاربری شما پیدا نشد. ابتدا /start را اجرا کنید.")
+            await message.answer("حساب کاربری شما پیدا نشد. ابتدا از دکمهٔ «شروع» استفاده کنید.")
             return
         summary = await get_user_financial_summary(session, user.id)
     await message.answer(
@@ -1310,7 +1310,7 @@ async def admin_placement_result_start(callback: CallbackQuery, state: FSMContex
     if callback.message:
         await callback.message.answer(
             f"ثبت نتیجه درخواست تعیین سطح #{test_id}\n"
-            "نمره را از ۰ تا ۱۰۰ ارسال کنید. برای لغو، /cancel را بفرستید."
+            "نمره را از ۰ تا ۱۰۰ ارسال کنید. برای انصراف از دکمهٔ «لغو» استفاده کنید."
         )
     await callback.answer()
 
@@ -1448,7 +1448,7 @@ async def buy_cando_pack(message: Message) -> None:
         async with SessionFactory() as session:
             user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
             if user is None:
-                await message.answer("ابتدا /start را اجرا کنید تا حساب شما ایجاد شود.")
+                await message.answer("ابتدا از دکمهٔ «شروع» استفاده کنید تا حساب شما ایجاد شود.")
                 return
             order, invoice = await create_product_order(
                 session, user_id=user.id, product_code="CandoPack", quantity=quantity,
@@ -1496,7 +1496,7 @@ async def pay_product_invoice(message: Message) -> None:
         async with SessionFactory() as session:
             user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
             if user is None:
-                await message.answer("ابتدا /start را اجرا کنید.")
+                await message.answer("ابتدا از دکمهٔ «شروع» استفاده کنید.")
                 return
             payment = await submit_manual_payment(
                 session, user_id=user.id, invoice_number=parts[1], amount_irr=amount,
@@ -1902,7 +1902,7 @@ async def admin_link_imported_student(message: Message) -> None:
     if len(parts) != 3:
         await message.answer(
             "قالب: /imported_link <شناسه پرونده واردشده> <شناسه تلگرام>\n"
-            "کاربر مقصد باید قبلاً /start را اجرا کرده باشد."
+            "کاربر مقصد باید قبلاً بات را فعال کرده باشد."
         )
         return
     try:
@@ -1937,7 +1937,7 @@ async def admin_teacher_access(message: Message) -> None:
         return
     parts = (message.text or "").split()
     if len(parts) != 3 or parts[2] not in {"on", "off"}:
-        await message.answer("قالب: /teacher_access <شناسه تلگرام> <on|off>\nکاربر باید قبلاً /start را اجرا کرده باشد.")
+        await message.answer("قالب: /teacher_access <شناسه تلگرام> <on|off>\nکاربر باید قبلاً بات را فعال کرده باشد.")
         return
     try:
         telegram_id = int(parts[1].translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")))
@@ -2248,7 +2248,7 @@ async def support_absence_note_start(callback: CallbackQuery, state: FSMContext)
     await state.update_data(absence_followup_id=followup_id)
     await state.set_state(AbsenceFollowUpStates.contact_note)
     if callback.message:
-        await callback.message.answer(f"نتیجه تماس برای پرونده #{followup_id} را بنویسید. برای انصراف /cancel را ارسال کنید.")
+        await callback.message.answer(f"نتیجه تماس برای پرونده #{followup_id} را بنویسید. برای انصراف از دکمهٔ «لغو» استفاده کنید.")
     await callback.answer()
 
 
@@ -2398,7 +2398,7 @@ async def staff_task_start(message: Message) -> None:
         async with SessionFactory() as session:
             user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
             if user is None:
-                raise LookupError("ابتدا /start را اجرا کنید.")
+                raise LookupError("ابتدا از دکمهٔ «شروع» استفاده کنید.")
             task = await update_staff_task_status(
                 session, task_id=int(parts[1].translate(digits)),
                 actor_user_id=user.id, status="in_progress",
@@ -2421,7 +2421,7 @@ async def staff_task_done(message: Message) -> None:
         async with SessionFactory() as session:
             user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
             if user is None:
-                raise LookupError("ابتدا /start را اجرا کنید.")
+                raise LookupError("ابتدا از دکمهٔ «شروع» استفاده کنید.")
             task = await update_staff_task_status(
                 session, task_id=int(head[1].translate(digits)),
                 actor_user_id=user.id, status="completed", completion_note=chunks[1],
@@ -2436,7 +2436,7 @@ async def _current_user_id(telegram_id: int) -> int:
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if user is None:
-            raise LookupError("ابتدا /start را اجرا کنید.")
+            raise LookupError("ابتدا از دکمهٔ «شروع» استفاده کنید.")
         return user.id
 
 
@@ -2487,7 +2487,7 @@ async def teacher_weekly_report(message: Message) -> None:
         async with SessionFactory() as session:
             user = await session.scalar(select(User).where(User.telegram_id == message.from_user.id))
             if user is None:
-                await message.answer("ابتدا /start را اجرا کنید.")
+                await message.answer("ابتدا از دکمهٔ «شروع» استفاده کنید.")
                 return
             report = await submit_weekly_report(session, teacher_user_id=user.id, course_id=course_id,
                 week_start=week_start, sessions_held=counts[0], present_count=counts[1],
