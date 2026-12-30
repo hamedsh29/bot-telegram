@@ -412,14 +412,18 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\\nطرف مقابل: {prompt}\\n\\nپاسخت را به انگلیسی بنویس.")
         await callback.answer()
         return
-    if action[1] == "reading":
-        task = READING_TASKS[0]
+    if action[1] == "reading" or action[1] == "reading_next":
+        task_index = 0 if action[1] == "reading" else (int(action[2]) if len(action) == 3 else 0)
+        if not 0 <= task_index < len(READING_TASKS):
+            await callback.answer("همهٔ متن‌های این مجموعه را خوانده‌ای.", show_alert=True)
+            return
+        task = READING_TASKS[task_index]
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=option, callback_data=f"language:reading_answer:0:{i}")]
+            [InlineKeyboardButton(text=option, callback_data=f"language:reading_answer:{task_index}:{i}")]
             for i, option in enumerate(task["options"])
         ])
         if callback.message:
-            await callback.message.answer(f"📖 {task['title']}\\n\\n{task['passage']}\\n\\n{task['question']}", reply_markup=keyboard)
+            await callback.message.answer(f"📖 متن {task_index + 1} از {len(READING_TASKS)} — {task['title']}\\n\\n{task['passage']}\\n\\n{task['question']}", reply_markup=keyboard)
         await callback.answer()
         return
     if action[1] == "reading_answer" and len(action) == 4:
@@ -433,7 +437,16 @@ async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
             return
         correct = choice == task["answer"]
         if callback.message:
-            await callback.message.answer(("✅ درست است. " if correct else f"❌ پاسخ درست: {task['options'][task['answer']]}. ") + task["explanation"])
+            next_index = task_index + 1
+            next_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="متن بعدی ➡️", callback_data=f"language:reading_next:{next_index}")]
+            ]) if next_index < len(READING_TASKS) else None
+            result_text = ("✅ درست است. " if correct else f"❌ پاسخ درست: {task['options'][task['answer']]}. ") + task["explanation"]
+            if next_keyboard:
+                result_text += "\\n\\nبرای ادامه، متن بعدی را انتخاب کن."
+            else:
+                result_text += "\\n\\n🎉 این مجموعهٔ درک مطلب تمام شد."
+            await callback.message.answer(result_text, reply_markup=next_keyboard)
         await callback.answer("ثبت شد")
         return
     if action[1] == "writing":
