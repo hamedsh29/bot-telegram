@@ -67,7 +67,70 @@ WORDS = [
     ("receipt", "رسید", "Keep your receipt.", "رسیدت را نگه دار."),
     ("refund", "بازپرداخت", "I would like a refund.", "می‌خواهم وجه را پس بگیرم."),
     ("neighbourhood", "محله", "This is a quiet neighbourhood.", "این محله آرام است."),
+    ("difficult", "دشوار", "This question is difficult.", "این سؤال دشوار است."),
+    ("happy", "خوشحال", "I am happy to see you.", "از دیدنت خوشحالم."),
+    ("big", "بزرگ", "They live in a big house.", "آن‌ها در خانه‌ای بزرگ زندگی می‌کنند."),
+    ("small", "کوچک", "I need a small bag.", "من به یک کیف کوچک نیاز دارم."),
+    ("fast", "سریع", "She can run fast.", "او می‌تواند سریع بدود."),
+    ("begin", "شروع کردن", "The class will begin soon.", "کلاس به‌زودی شروع می‌شود."),
 ]
+
+
+WORD_RELATIONS = {
+    "beautiful": ("pretty, lovely", "ugly"),
+    "important": ("significant, essential", "unimportant, trivial"),
+    "reliable": ("trustworthy, dependable", "unreliable"),
+    "cheap": ("inexpensive, affordable", "expensive, costly"),
+    "expensive": ("costly, pricey", "cheap, inexpensive"),
+    "improve": ("develop, enhance", "worsen, decline"),
+    "help": ("assist, support", "hinder, obstruct"),
+    "difficult": ("hard, challenging", "easy, simple"),
+    "happy": ("glad, pleased", "sad, unhappy"),
+    "big": ("large, huge", "small, tiny"),
+    "small": ("little, tiny", "big, large"),
+    "fast": ("quick, rapid", "slow"),
+    "begin": ("start, commence", "finish, end"),
+    "crowded": ("packed, full", "empty, quiet"),
+    "available": ("accessible, obtainable", "unavailable"),
+}
+
+PHRASEBOOK = {
+    "daily": [
+        ("Could you help me, please?", "ممکن است لطفاً کمکم کنید؟", "درخواست مؤدبانه"),
+        ("I don't understand.", "متوجه نمی‌شوم.", "وقتی چیزی را متوجه نشده‌ای"),
+        ("Could you repeat that?", "ممکن است آن را تکرار کنید؟", "درخواست تکرار"),
+        ("What does this mean?", "این یعنی چه؟", "پرسیدن معنی"),
+        ("That sounds great.", "عالی به نظر می‌رسد.", "واکنش مثبت"),
+    ],
+    "travel": [
+        ("Where is the nearest bus stop?", "نزدیک‌ترین ایستگاه اتوبوس کجاست؟", "پرسیدن مسیر"),
+        ("I'd like to book a room.", "می‌خواهم اتاقی رزرو کنم.", "هتل"),
+        ("How much is a ticket to the city centre?", "بلیط تا مرکز شهر چقدر است؟", "حمل‌ونقل"),
+        ("Could you show me on the map?", "ممکن است روی نقشه نشانم دهید؟", "پرسیدن مسیر"),
+        ("What time does the train leave?", "قطار چه ساعتی حرکت می‌کند؟", "زمان حرکت"),
+    ],
+    "restaurant": [
+        ("Could I see the menu, please?", "ممکن است منو را ببینم؟", "درخواست منو"),
+        ("I'd like to order, please.", "می‌خواهم سفارش بدهم.", "ثبت سفارش"),
+        ("Could we have the bill?", "ممکن است صورت‌حساب را بیاورید؟", "درخواست صورت‌حساب"),
+        ("Does this contain nuts?", "آیا این غذا مغزها دارد؟", "پرسیدن مواد غذایی"),
+        ("The food was delicious.", "غذا خوشمزه بود.", "بازخورد"),
+    ],
+    "shopping": [
+        ("How much does this cost?", "قیمت این چقدر است؟", "پرسیدن قیمت"),
+        ("Do you have this in another size?", "این را در اندازهٔ دیگری دارید؟", "پرسیدن اندازه"),
+        ("Can I try it on?", "می‌توانم آن را پرو کنم؟", "اتاق پرو"),
+        ("Could I have a receipt?", "ممکن است رسید بدهید؟", "درخواست رسید"),
+        ("I'd like to return this item.", "می‌خواهم این کالا را پس بدهم.", "مرجوعی"),
+    ],
+    "work": [
+        ("Could you clarify the deadline?", "ممکن است مهلت نهایی را روشن کنید؟", "محیط کار"),
+        ("I'll get back to you shortly.", "به‌زودی به شما پاسخ می‌دهم.", "پاسخ حرفه‌ای"),
+        ("Let's schedule a meeting.", "بیایید جلسه‌ای تنظیم کنیم.", "هماهنگی جلسه"),
+        ("I appreciate your feedback.", "از بازخورد شما سپاسگزارم.", "پاسخ حرفه‌ای"),
+        ("Could you send me the details?", "ممکن است جزئیات را برایم بفرستید؟", "درخواست اطلاعات"),
+    ],
+}
 
 
 QUIZZES = {
@@ -116,6 +179,7 @@ def learner_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🌟 واژهٔ روز", callback_data="language:word")],
         [InlineKeyboardButton(text="🧩 نکتهٔ گرامری", callback_data="language:grammar_tip")],
         [InlineKeyboardButton(text="🗂 فلش‌کارت واژگان", callback_data="language:flashcards")],
+        [InlineKeyboardButton(text="💬 عبارات و اصطلاحات کاربردی", callback_data="language:phrases")],
         [InlineKeyboardButton(text="📊 کارنامهٔ بازی‌ها", callback_data="language:scores")],
     ])
 
@@ -237,13 +301,41 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
         return
     lines = []
     for en, fa, example_en, example_fa in matches:
-        lines.append(f"🔹 {en} — {fa}\nمثال: {example_en}\nترجمه: {example_fa}")
-    await message.answer("\n\n".join(lines) + "\n\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
+        lines.append(f"🔹 {en} — {fa}\\nمثال: {example_en}\\nترجمه: {example_fa}")
+        relations = WORD_RELATIONS.get(_normalise(en))
+        if relations:
+            synonyms, antonyms = relations
+            lines.append(f"مترادف: {synonyms}\\nمتضاد: {antonyms}")
+    await message.answer("\\n\\n".join(lines) + "\\n\\nبرای جست‌وجوی واژهٔ بعدی، آن را بفرست.")
 
 
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "phrases":
+        categories = [
+            ("daily", "روزمره"),
+            ("travel", "سفر"),
+            ("restaurant", "رستوران"),
+            ("shopping", "خرید"),
+            ("work", "محیط کار"),
+        ]
+        if len(action) == 2:
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text=label, callback_data=f"language:phrases:{code}")]
+                for code, label in categories
+            ])
+            if callback.message:
+                await callback.message.answer("💬 دستهٔ عبارات کاربردی را انتخاب کن:", reply_markup=keyboard)
+        elif len(action) == 3 and action[2] in PHRASEBOOK:
+            lines = [f"🔹 {en}\\n{fa}\\nکاربرد: {context}" for en, fa, context in PHRASEBOOK[action[2]]]
+            if callback.message:
+                await callback.message.answer("💬 عبارات کاربردی\\n\\n" + "\\n\\n".join(lines))
+        else:
+            await callback.answer("دسته‌بندی معتبر نیست.", show_alert=True)
+            return
+        await callback.answer()
+        return
     if action[1] == "daily":
         quiz_code = ("vocabulary", "grammar", "sentence")[date.today().toordinal() % 3]
         await state.clear()
