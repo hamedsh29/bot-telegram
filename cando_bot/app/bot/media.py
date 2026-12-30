@@ -346,13 +346,13 @@ def media_admin_menu() -> InlineKeyboardMarkup:
     ])
 
 
-def media_targets_keyboard(target: str, rows) -> InlineKeyboardMarkup:
+def media_targets_keyboard(target: str, rows, mode: str = "target") -> InlineKeyboardMarkup:
     buttons = []
     for row in rows:
         label = row["title"] or f"بدون عنوان #{row['id']}"
         buttons.append([InlineKeyboardButton(
             text=f"{label[:45]} · #{row['id']}",
-            callback_data=f"media:target:{target}:{row['id']}"
+            callback_data=f"media:{mode}:{target}:{row['id']}"
         )])
     buttons.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data="admin_dashboard:media")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -427,7 +427,7 @@ async def media_add_choose_target(callback: CallbackQuery) -> None:
         await callback.answer("مورد فعالی پیدا نشد.", show_alert=True)
         return
     if callback.message:
-        await callback.message.answer("ابتدا دوره یا محصول موردنظر را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows))
+        await callback.message.answer("ابتدا دوره یا محصول موردنظر را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows, mode="list_target"))
     await callback.answer()
 
 
