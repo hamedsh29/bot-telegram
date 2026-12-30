@@ -241,6 +241,7 @@ async def record_payment_refund(
     if invoice is None:
         raise LookupError("Invoice not found")
     owner_user_id = None
+    order = None
     if invoice.product_order_id is not None:
         order = await session.scalar(
             select(ProductOrder).where(ProductOrder.id == invoice.product_order_id).with_for_update()
