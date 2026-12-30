@@ -278,6 +278,9 @@ class ImportedStudent(Base):
     occupation: Mapped[str | None] = mapped_column(String(150))
     registration_source: Mapped[str | None] = mapped_column(String(100))
     raw_data: Mapped[dict] = mapped_column(JSON, default=dict)
+    linked_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), unique=True, index=True)
+    linked_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (UniqueConstraint("source_file", "source_sheet", "source_row_number", name="uq_imported_student_source_row"),)
 
