@@ -67,6 +67,12 @@ WORDS = [
     ("receipt", "رسید", "Keep your receipt.", "رسیدت را نگه دار."),
     ("refund", "بازپرداخت", "I would like a refund.", "می‌خواهم وجه را پس بگیرم."),
     ("neighbourhood", "محله", "This is a quiet neighbourhood.", "این محله آرام است."),
+    ("difficult", "دشوار", "This question is difficult.", "این سؤال دشوار است."),
+    ("happy", "خوشحال", "I am happy to see you.", "از دیدنت خوشحالم."),
+    ("big", "بزرگ", "They live in a big house.", "آن‌ها در خانه‌ای بزرگ زندگی می‌کنند."),
+    ("small", "کوچک", "I need a small bag.", "من به یک کیف کوچک نیاز دارم."),
+    ("fast", "سریع", "She can run fast.", "او می‌تواند سریع بدود."),
+    ("begin", "شروع کردن", "The class will begin soon.", "کلاس به‌زودی شروع می‌شود."),
 ]
 
 
