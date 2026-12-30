@@ -286,15 +286,51 @@ async def open_admin_menu_from_main(message: Message) -> None:
         reply_markup=admin_dashboard_keyboard(),
     )
 
-@router.message(Command("admin"))
-async def admin_panel(message: Message) -> None:
-    if await _admin_user(message.from_user.id) is None:
-        await message.answer("دسترسی به پنل مدیریت برای این حساب مجاز نیست.")
+
+@router.callback_query(F.data.startswith("main_menu:"))
+async def main_menu_action(callback: CallbackQuery, state: FSMContext) -> None:
+    if callback.message is None:
+        await callback.answer()
         return
-    await message.answer(
-        "🛠 داشبورد مدیریت کندو\n\nاز بخش موردنظر انتخاب کنید:",
-        reply_markup=admin_dashboard_keyboard(),
-    )
+    action = callback.data.split(":", 1)[1]
+    message = callback.message
+    if action == "admin":
+        if await _admin_user(callback.from_user.id) is None:
+            await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+            return
+        await message.answer("🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:", reply_markup=admin_dashboard_keyboard())
+    elif action == "courses":
+        await courses(message)
+    elif action == "products":
+        await independent_products(message)
+    elif action == "registration":
+        await registration_start(message, state)
+    elif action == "placement":
+        await placement_request_start(message)
+    elif action == "recommended":
+        await learner_recommended_courses(message)
+    elif action == "finance":
+        await student_financial_status(message)
+    elif action == "about":
+        await about(message)
+    elif action == "support":
+        await support(message)
+    elif action in {"language", "games"}:
+        await message.answer(
+            "بخش موردنظر را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🧠 ابزارهای زبان", callback_data="language:open_tools")],
+                [InlineKeyboardButton(text="🎮 بازی و سرگرمی", callback_data="language:open_games")],
+            ]),
+        )
+    elif action == "learning":
+        await message.answer("محتوای آموزشی:", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎧 محتوای آموزشی من", callback_data="learner:my_learning")]
+        ]))
+    else:
+        await callback.answer("گزینه ناشناخته است.", show_alert=True)
+        return
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("admin_dashboard:"))
