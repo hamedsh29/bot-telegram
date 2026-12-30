@@ -506,6 +506,30 @@ async def media_choose_list_target(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+
+@router.callback_query(F.data.startswith("media:list_target:"))
+async def media_list_target_selected(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit():
+        await callback.answer("انتخاب نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    fk = "course_offering_id" if target == "course" else "learning_product_id"
+    async with SessionFactory() as session:
+        rows = (await session.execute(text(
+            f"SELECT m.id, a.media_type, a.title, m.purpose, m.access_level, m.is_active FROM {table} m JOIN media_assets a ON a.id=m.media_asset_id WHERE m.{fk}=:id ORDER BY m.display_order, m.id"
+        ), {"id": int(raw_id)})).mappings().all()
+    if callback.message:
+        if rows:
+            await callback.message.answer("رسانه‌های متصل؛ برای مدیریت هر مورد انتخابش کنید:", reply_markup=media_items_keyboard(target, int(raw_id), rows))
+        else:
+            await callback.message.answer("برای این مورد هنوز رسانه‌ای ثبت نشده است.", reply_markup=media_admin_menu())
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("media:item:"))
 async def media_show_item(callback: CallbackQuery) -> None:
     if not await _is_admin(callback.from_user.id):
@@ -569,3 +593,14 @@ async def learner_my_learning_menu(callback: CallbackQuery) -> None:
 @router.message(F.text == "🎧 محتوای آموزشی من")
 async def learner_my_learning_message(message: Message) -> None:
     await my_learning(message)
+
+@router.callback_query(F.data.startswith("media:course_preview:"))
+async def media_course_preview_callback(callback: CallbackQuery) -> None:
+    raw_id = callback.data.rsplit(":", 1)[-1]
+    if not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await _send_public_media(callback.message, "course", int(raw_id))
+    await callback.answer()
+
