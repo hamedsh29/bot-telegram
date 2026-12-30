@@ -57,3 +57,14 @@ def test_support_enrollment_view_is_read_only_and_paginated():
     assert "فقط‌خواندنی" in helper
     assert "support_enrollments_page:" in source
     assert "await _support_user(callback.from_user.id)" in source
+
+
+def test_staff_task_status_transitions_lock_the_task_row():
+    import inspect
+    from app.services import staff_tasks
+
+    source = inspect.getsource(staff_tasks.update_staff_task_status)
+    assert "select(StaffTask).where(StaffTask.id == task_id).with_for_update()" in source
+    assert 'task.status not in {"open", "in_progress"}' in source
+    assert "completion_note" in source
+    assert 'action=f"staff_task_{status}"' in source
