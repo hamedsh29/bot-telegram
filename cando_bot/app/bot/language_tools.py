@@ -15,6 +15,8 @@ router = Router()
 
 class LanguageToolStates(StatesGroup):
     dictionary_query = State()
+    scenario_reply = State()
+    writing_input = State()
 
 
 # Curated starter dictionary. It works without paid APIs or external credentials.
@@ -173,6 +175,83 @@ QUIZZES = {
 }
 
 
+SCENARIOS = {
+    "cafe": {"title": "در کافه", "turns": [
+        ("Hello! What would you like to drink?", ("coffee", "tea", "water", "juice"), "سفارش نوشیدنی را با جملهٔ کامل بیان کن؛ مثلاً: I'd like a coffee, please."),
+        ("Would you like anything to eat?", ("sandwich", "cake", "salad", "nothing"), "دربارهٔ خوراکی موردنظرت پاسخ بده؛ مثلاً: A sandwich, please."),
+        ("How would you like to pay?", ("cash", "card"), "روش پرداخت را بگو؛ مثلاً: By card, please."),
+    ]},
+    "shop": {"title": "در فروشگاه لباس", "turns": [
+        ("Hello! Can I help you?", ("looking", "shirt", "jacket", "trousers"), "بگو دنبال چه چیزی هستی؛ مثلاً: I'm looking for a shirt."),
+        ("What size do you need?", ("small", "medium", "large"), "اندازهٔ موردنظرت را با جمله بیان کن."),
+        ("Would you like to try it on?", ("yes", "please", "no", "thank"), "پاسخ مؤدبانه بده؛ مثلاً: Yes, please."),
+    ]},
+    "travel": {"title": "در ایستگاه قطار", "turns": [
+        ("Good morning. Where would you like to go?", ("london", "city", "station"), "مقصدت را بگو؛ مثلاً: I'd like to go to London."),
+        ("Would you like a single or return ticket?", ("single", "return"), "نوع بلیت را انتخاب کن و با جمله پاسخ بده."),
+        ("What time would you prefer?", ("morning", "afternoon", "evening"), "زمان مناسب را بگو؛ مثلاً: In the morning, please."),
+    ]},
+    "interview": {"title": "مصاحبهٔ شغلی", "turns": [
+        ("Could you tell me a little about yourself?", ("i am", "my name", "teacher", "work"), "خودت را در دو جمله معرفی کن."),
+        ("Why are you interested in this position?", ("because", "experience", "learn", "work"), "حداقل یک دلیل با because بیان کن."),
+        ("What is one of your strengths?", ("good", "strong", "organised", "creative", "communication"), "یک توانایی مثبت را با مثال کوتاه توضیح بده."),
+    ]},
+}
+
+READING_TASKS = [
+    {"title": "A Busy Morning", "passage": "Sara usually gets up at seven. She has breakfast and walks to the bus stop. Today, it is raining, so her brother is driving her to school.", "question": "Why is Sara's brother driving her today?", "options": ["She is late.", "It is raining.", "The bus is free.", "She is tired."], "answer": 1, "explanation": "The passage says it is raining today."},
+    {"title": "A Weekend Plan", "passage": "Tom and his friends are planning a picnic for Saturday. They will meet at the park at ten. Everyone is bringing something to eat or drink.", "question": "Where will the friends meet?", "options": ["At a café.", "At school.", "At the park.", "At Tom's house."], "answer": 2, "explanation": "They will meet at the park at ten."},
+    {"title": "The New Library", "passage": "The new library is opposite the town hall. It opens at nine every morning except Sunday. Students can borrow up to three books for two weeks.", "question": "How many books can a student borrow?", "options": ["Two", "Three", "Four", "Five"], "answer": 1, "explanation": "Students can borrow up to three books."},
+]
+
+WRITING_PROMPTS = [
+    "Write 3–5 sentences about your daily routine. Try to use usually, sometimes, and after.",
+    "Write a short message to invite a friend to a café. Include a time and a place.",
+    "Describe a place in your city in 4–5 sentences. Use at least two adjectives.",
+]
+COMMON_WRITING_FIXES = [
+    ("i am", "I am", "حرف I همیشه بزرگ نوشته می‌شود."),
+    ("he go ", "he goes ", "در حال ساده برای he/she/it به فعل s یا es اضافه می‌شود."),
+    ("she go ", "she goes ", "در حال ساده برای he/she/it به فعل s یا es اضافه می‌شود."),
+    ("he don't", "he doesn't", "برای he/she/it از doesn't استفاده کن."),
+    ("she don't", "she doesn't", "برای he/she/it از doesn't استفاده کن."),
+    ("in monday", "on Monday", "برای روزهای هفته از on استفاده می‌کنیم."),
+    ("discuss about", "discuss", "فعل discuss بدون about به کار می‌رود."),
+]
+
+
+def assess_scenario_reply(reply: str, expected_keywords: tuple[str, ...]) -> str:
+    normal = _normalise(reply)
+    if len(normal.split()) < 3:
+        return "پاسخت کوتاه است. سعی کن یک جملهٔ کامل با فاعل و فعل بسازی."
+    if any(_normalise(word) in normal for word in expected_keywords):
+        return "آفرین! پاسخ تو به موقعیت مرتبط است. حالا سعی کن آن را با تلفظ واضح و جملهٔ کامل بیان کنی."
+    return "جمله‌ات ثبت شد. برای مرتبط‌تر شدن پاسخ، از واژه‌های راهنما استفاده کن و یک جملهٔ کامل بساز."
+
+
+def review_writing(text_value: str) -> list[str]:
+    value = text_value.strip()
+    words = value.split()
+    feedback = []
+    if len(words) < 12:
+        feedback.append("متن کوتاه است؛ برای تمرین بیشتر دست‌کم ۱۲ واژه بنویس.")
+    else:
+        feedback.append(f"طول متن مناسب تمرین کوتاه است: {len(words)} واژه.")
+    if value and value[0].islower():
+        feedback.append("ابتدای متن را با حرف بزرگ شروع کن.")
+    if value and value[-1] not in ".!?":
+        feedback.append("در پایان جمله از نقطه یا علامت مناسب استفاده کن.")
+    lowered = _normalise(value)
+    found = False
+    for wrong, right, explanation in COMMON_WRITING_FIXES:
+        if wrong in lowered:
+            feedback.append(f"پیشنهاد اصلاح: «{right}» — {explanation}")
+            found = True
+    if not found:
+        feedback.append("خطای پرتکرارِ موجود در فهرست بررسی آفلاین پیدا نشد؛ این به معنی تصحیح کامل دستور زبان نیست.")
+    return feedback
+
+
 def learner_tools_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📖 دیکشنری فارسی ↔ انگلیسی", callback_data="language:dictionary")],
@@ -180,6 +259,9 @@ def learner_tools_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🧩 نکتهٔ گرامری", callback_data="language:grammar_tip")],
         [InlineKeyboardButton(text="🗂 فلش‌کارت واژگان", callback_data="language:flashcards")],
         [InlineKeyboardButton(text="💬 عبارات و اصطلاحات کاربردی", callback_data="language:phrases")],
+        [InlineKeyboardButton(text="🗣 مکالمهٔ موقعیت‌محور", callback_data="language:scenarios")],
+        [InlineKeyboardButton(text="📖 درک مطلب", callback_data="language:reading")],
+        [InlineKeyboardButton(text="✍️ تمرین نوشتن", callback_data="language:writing")],
         [InlineKeyboardButton(text="📊 کارنامهٔ بازی‌ها", callback_data="language:scores")],
     ])
 
@@ -312,6 +394,76 @@ async def dictionary_lookup(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("language:") & ~F.data.startswith("language:answer:"))
 async def language_actions(callback: CallbackQuery, state: FSMContext) -> None:
     action = callback.data.split(":")
+    if action[1] == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.answer("تمرین لغو شد.")
+        await callback.answer()
+        return
+    if action[1] == "scenarios":
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=item["title"], callback_data=f"language:scenario:{key}")]
+            for key, item in SCENARIOS.items()
+        ])
+        if callback.message:
+            await callback.message.answer("🗣 موقعیت مکالمه را انتخاب کن. به انگلیسی پاسخ بده:", reply_markup=keyboard)
+        await callback.answer()
+        return
+    if action[1] == "scenario" and len(action) == 3 and action[2] in SCENARIOS:
+        key = action[2]
+        await state.set_state(LanguageToolStates.scenario_reply)
+        await state.update_data(scenario_code=key, scenario_index=0)
+        prompt, _keywords, _hint = SCENARIOS[key]["turns"][0]
+        cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
+        if callback.message:
+            await callback.message.answer(f"🎭 {SCENARIOS[key]['title']}\\nطرف مقابل: {prompt}\\n\\nپاسخت را به انگلیسی بنویس.", reply_markup=cancel_keyboard)
+        await callback.answer()
+        return
+    if action[1] == "reading" or action[1] == "reading_next":
+        task_index = 0 if action[1] == "reading" else (int(action[2]) if len(action) == 3 else 0)
+        if not 0 <= task_index < len(READING_TASKS):
+            await callback.answer("همهٔ متن‌های این مجموعه را خوانده‌ای.", show_alert=True)
+            return
+        task = READING_TASKS[task_index]
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=option, callback_data=f"language:reading_answer:{task_index}:{i}")]
+            for i, option in enumerate(task["options"])
+        ])
+        if callback.message:
+            await callback.message.answer(f"📖 متن {task_index + 1} از {len(READING_TASKS)} — {task['title']}\\n\\n{task['passage']}\\n\\n{task['question']}", reply_markup=keyboard)
+        await callback.answer()
+        return
+    if action[1] == "reading_answer" and len(action) == 4:
+        try:
+            task_index, choice = int(action[2]), int(action[3])
+            task = READING_TASKS[task_index]
+            if not 0 <= choice < len(task["options"]):
+                raise ValueError
+        except (ValueError, IndexError):
+            await callback.answer("پاسخ نامعتبر است.", show_alert=True)
+            return
+        correct = choice == task["answer"]
+        if callback.message:
+            next_index = task_index + 1
+            next_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="متن بعدی ➡️", callback_data=f"language:reading_next:{next_index}")]
+            ]) if next_index < len(READING_TASKS) else None
+            result_text = ("✅ درست است. " if correct else f"❌ پاسخ درست: {task['options'][task['answer']]}. ") + task["explanation"]
+            if next_keyboard:
+                result_text += "\\n\\nبرای ادامه، متن بعدی را انتخاب کن."
+            else:
+                result_text += "\\n\\n🎉 این مجموعهٔ درک مطلب تمام شد."
+            await callback.message.answer(result_text, reply_markup=next_keyboard)
+        await callback.answer("ثبت شد")
+        return
+    if action[1] == "writing":
+        prompt = WRITING_PROMPTS[date.today().toordinal() % len(WRITING_PROMPTS)]
+        await state.set_state(LanguageToolStates.writing_input)
+        cancel_keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو تمرین", callback_data="language:cancel")]])
+        if callback.message:
+            await callback.message.answer("✍️ موضوع نوشتن امروز:\\n" + prompt + "\\n\\nمتنت را به انگلیسی بفرست. بررسی اولیه به‌صورت آفلاین انجام می‌شود.", reply_markup=cancel_keyboard)
+        await callback.answer()
+        return
     if action[1] == "phrases":
         categories = [
             ("daily", "روزمره"),
@@ -446,6 +598,49 @@ async def quiz_answer(callback: CallbackQuery, state: FSMContext) -> None:
     else:
         await _show_question(callback.message, state, quiz_code, next_index, score)
     await callback.answer("ثبت شد")
+
+
+
+
+@router.message(LanguageToolStates.scenario_reply)
+async def scenario_reply(message: Message, state: FSMContext) -> None:
+    if (message.text or "").strip() == "/cancel":
+        await state.clear()
+        await message.answer("تمرین مکالمه لغو شد.")
+        return
+    data = await state.get_data()
+    key = data.get("scenario_code")
+    index = int(data.get("scenario_index", 0))
+    if key not in SCENARIOS or not 0 <= index < len(SCENARIOS[key]["turns"]):
+        await state.clear()
+        await message.answer("تمرین مکالمه پایان یافته است. از منوی ابزارهای زبان دوباره شروع کن.")
+        return
+    _prompt, keywords, hint = SCENARIOS[key]["turns"][index]
+    feedback = assess_scenario_reply(message.text or "", keywords)
+    await message.answer("بازخورد تمرین: " + feedback + "\\nراهنما: " + hint)
+    next_index = index + 1
+    if next_index >= len(SCENARIOS[key]["turns"]):
+        await state.clear()
+        await message.answer("🎉 مکالمهٔ موقعیت‌محور تمام شد! این تمرین ارزیابی هوش مصنوعی یا تشخیص تلفظ نیست؛ بازخورد آن بر پایهٔ قواعد سادهٔ آفلاین است.")
+        return
+    await state.update_data(scenario_index=next_index)
+    next_prompt, _next_keywords, _next_hint = SCENARIOS[key]["turns"][next_index]
+    await message.answer(f"طرف مقابل: {next_prompt}\\n\\nپاسخت را به انگلیسی بنویس.")
+
+
+@router.message(LanguageToolStates.writing_input)
+async def writing_input(message: Message, state: FSMContext) -> None:
+    value = message.text or ""
+    if value.strip() == "/cancel":
+        await state.clear()
+        await message.answer("تمرین نوشتن لغو شد.")
+        return
+    if len(value.strip()) < 2:
+        await message.answer("لطفاً متن انگلیسی‌ات را بفرست.")
+        return
+    feedback = review_writing(value)
+    await state.clear()
+    await message.answer("📝 بازخورد اولیهٔ نوشتار:\\n" + "\\n".join(f"• {item}" for item in feedback) + "\\n\\nاین بررسی آفلاین و محدود است؛ هنوز جایگزین تصحیح کامل معلم یا ابزار هوشمند نیست.")
 
 
 @router.message(F.text == "/cancel")
