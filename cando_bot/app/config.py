@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     bot_token: str = ""
     database_url: str = "postgresql+asyncpg://cando:cando@localhost:5432/cando"
     required_channel_id: int = -1002196938565
+    report_channel_id: int = -1002196938565
     required_channel_url: str = ""
     admin_telegram_ids: str = ""
     bot_log_level: str = "INFO"
