@@ -319,13 +319,22 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             await message.answer("درخواست تعیین سطحِ باز برای بررسی وجود ندارد.")
         else:
             lines = [f"🎯 درخواست‌های تعیین سطح | {total} مورد", ""]
+            keyboard_rows = []
             for item, full_name, mobile, telegram_id in rows:
-                lines.append(
-                    f"#{item.id} | {full_name} | {mobile} | وضعیت: {item.status}\n"
-                    f"تغییر وضعیت: /placement_decide {item.id} <scheduled|in_progress|cancelled>"
-                )
-            lines.append("برای ثبت نتیجه: /placement_decide <شناسه> completed <نمره ۰ تا ۱۰۰> <سطح>")
-            await message.answer("\n\n".join(lines))
+                lines.append(f"#{item.id} | {full_name} | {mobile} | وضعیت: {item.status}")
+                keyboard_rows.append([
+                    InlineKeyboardButton(text=f"🗓 زمان‌بندی #{item.id}",
+                        callback_data=f"admin_placement_status:scheduled:{item.id}"),
+                    InlineKeyboardButton(text=f"▶️ شروع #{item.id}",
+                        callback_data=f"admin_placement_status:in_progress:{item.id}"),
+                ])
+                keyboard_rows.append([
+                    InlineKeyboardButton(text=f"✖️ لغو درخواست #{item.id}",
+                        callback_data=f"admin_placement_status:cancelled:{item.id}")
+                ])
+            lines.append("برای ثبت نمره و سطح نهایی، از گردش‌کار ثبت نتیجه استفاده می‌شود.")
+            await message.answer("\\n\\n".join(lines),
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard_rows))
     elif action == "teachers":
         async with SessionFactory() as session:
             rows = await list_weekly_reports(session, limit=10)
@@ -1140,6 +1149,35 @@ async def student_financial_status(message: Message) -> None:
         f"مانده قابل پرداخت: {_format_irr(summary['outstanding_irr'])}\n\n"
         "این گزارش بر اساس فاکتورهای ثبت‌شده در سامانه است."
     )
+
+
+@router.callback_query(F.data.startswith("admin_placement_status:"))
+async def admin_placement_status_action(callback: CallbackQuery) -> None:
+    admin = await _admin_user(callback.from_user.id)
+    if admin is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        _, status, raw_id = callback.data.split(":", 2)
+        test_id = int(raw_id)
+        async with SessionFactory() as session:
+            item = await decide_placement_test(
+                session, test_id, status=status, actor_user_id=admin.id
+            )
+    except (ValueError, LookupError, PermissionError) as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    except Exception:
+        logger.exception("Inline placement status update failed")
+        await callback.answer("خطای داخلی هنگام تغییر وضعیت رخ داد.", show_alert=True)
+        return
+    labels = {"scheduled": "زمان‌بندی شد", "in_progress": "در حال برگزاری است",
+              "cancelled": "لغو شد"}
+    if callback.message:
+        await callback.message.answer(
+            f"وضعیت درخواست تعیین سطح #{item.id}: {labels.get(item.status, item.status)}"
+        )
+    await callback.answer("وضعیت ثبت شد")
 
 
 @router.message(Command("placement_decide"))
