@@ -84,7 +84,8 @@ async def decide_placement_test(
     if telegram_id:
         if status == "completed":
             notice = (f"آزمون تعیین سطح شما بررسی شد.\nنمره: {score} از ۱۰۰\n"
-                      f"سطح پیشنهادی: {recommended_level}\nبرای ثبت‌نام با پشتیبانی هماهنگ کنید.")
+                      f"سطح پیشنهادی: {recommended_level}\n"
+                      "برای مشاهده و انتخاب دوره‌های متناسب، وارد منوی «🎓 دوره‌های پیشنهادی من» شوید.")
         else:
             labels = {"scheduled": "زمان‌بندی شد", "in_progress": "در حال برگزاری است",
                       "cancelled": "لغو شد"}
