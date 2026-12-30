@@ -1550,13 +1550,21 @@ async def teacher_dashboard_action(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("teacher_roster:"))
 async def teacher_course_roster(callback: CallbackQuery) -> None:
+    try:
+        parts = callback.data.split(":")
+        course_id = int(parts[1])
+        page = int(parts[2]) if len(parts) == 3 else 1
+        if page < 1:
+            raise ValueError
+    except (ValueError, IndexError):
+        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        return
     async with SessionFactory() as session:
         teacher = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
         if teacher is None or not teacher.is_teacher:
             await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
             return
         try:
-            course_id = int(callback.data.split(":", 1)[1])
             courses = await list_teacher_courses(session, teacher.id)
             if course_id not in {course.id for course in courses}:
                 raise PermissionError("این کلاس به شما اختصاص داده نشده است.")
@@ -1564,12 +1572,24 @@ async def teacher_course_roster(callback: CallbackQuery) -> None:
         except (ValueError, LookupError, PermissionError) as exc:
             await callback.answer(str(exc), show_alert=True)
             return
-    lines = [f"👥 فهرست زبان‌آموزان | {report['course_title']}", f"تعداد ثبت‌نام فعال: {report['enrollment_count']}", ""]
-    lines.extend(f"{i}. {student['full_name']} | {student['mobile']} | ثبت حضور: {student['recorded_sessions']} جلسه" for i, student in enumerate(report["students"], 1))
-    body = "\n".join(lines)
-    for start in range(0, len(body), 3800):
-        if callback.message:
-            await callback.message.answer(body[start:start + 3800])
+    page_size = 20
+    total_pages = max(1, (len(report["students"]) + page_size - 1) // page_size)
+    if page > total_pages:
+        await callback.answer("این صفحه وجود ندارد.", show_alert=True)
+        return
+    students = report["students"][(page - 1) * page_size:page * page_size]
+    lines = [f"👥 فهرست زبان‌آموزان | {report['course_title']}",
+             f"تعداد ثبت‌نام فعال: {report['enrollment_count']} | صفحه {page} از {total_pages}", ""]
+    lines.extend(f"{(page - 1) * page_size + i}. {student['full_name']} | {student['mobile']} | ثبت حضور: {student['recorded_sessions']} جلسه"
+                 for i, student in enumerate(students, 1))
+    navigation = []
+    if page > 1:
+        navigation.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"teacher_roster:{course_id}:{page - 1}"))
+    if page < total_pages:
+        navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"teacher_roster:{course_id}:{page + 1}"))
+    markup = InlineKeyboardMarkup(inline_keyboard=[navigation]) if navigation else None
+    if callback.message:
+        await callback.message.answer("\\n".join(lines), reply_markup=markup)
     await callback.answer()
 
 
@@ -1592,16 +1612,19 @@ async def teacher_attendance_course(callback: CallbackQuery) -> None:
         count = max(1, min(int(course.sessions or 1), 60))
         buttons = [[InlineKeyboardButton(text=f"جلسه {n}", callback_data=f"teacher_att_session:{course_id}:{n}") for n in range(start, min(start + 4, count + 1))] for start in range(1, count + 1, 4)]
     if callback.message:
-        await callback.message.answer(f"کلاس: {course.title}\nشماره جلسه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        await callback.message.answer(f"کلاس: {course.title}\\nشماره جلسه را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("teacher_att_session:"))
 async def teacher_attendance_session(callback: CallbackQuery) -> None:
     try:
-        _, course_raw, session_raw = callback.data.split(":")
-        course_id, session_no = int(course_raw), int(session_raw)
-    except (ValueError, TypeError):
+        parts = callback.data.split(":")
+        course_id, session_no = int(parts[1]), int(parts[2])
+        page = int(parts[3]) if len(parts) == 4 else 1
+        if page < 1:
+            raise ValueError
+    except (ValueError, IndexError):
         await callback.answer("درخواست نامعتبر است.", show_alert=True)
         return
     async with SessionFactory() as session:
@@ -1618,17 +1641,33 @@ async def teacher_attendance_session(callback: CallbackQuery) -> None:
     if not report["students"]:
         await callback.answer("برای این کلاس زبان‌آموز ثبت‌نام‌شده‌ای وجود ندارد.", show_alert=True)
         return
+    page_size = 20
+    total_pages = max(1, (len(report["students"]) + page_size - 1) // page_size)
+    if page > total_pages:
+        await callback.answer("این صفحه وجود ندارد.", show_alert=True)
+        return
+    students = report["students"][(page - 1) * page_size:page * page_size]
     buttons = []
-    for student in report["students"][:45]:
+    for student in students:
         label = student["full_name"][:24]
         buttons.append([
             InlineKeyboardButton(text=f"✅ {label}", callback_data=f"teacher_att_mark:{student['enrollment_id']}:{session_no}:1"),
             InlineKeyboardButton(text=f"❌ {label}", callback_data=f"teacher_att_mark:{student['enrollment_id']}:{session_no}:0"),
         ])
-    if len(report["students"]) > 45:
-        buttons.append([InlineKeyboardButton(text="فهرست بیش از ۴۵ نفر؛ از مدیر بخواهید کلاس را تقسیم کند", callback_data="teacher_att_noop")])
+    navigation = []
+    if page > 1:
+        navigation.append(InlineKeyboardButton(text="⬅️ قبلی", callback_data=f"teacher_att_session:{course_id}:{session_no}:{page - 1}"))
+    if page < total_pages:
+        navigation.append(InlineKeyboardButton(text="بعدی ➡️", callback_data=f"teacher_att_session:{course_id}:{session_no}:{page + 1}"))
+    if navigation:
+        buttons.append(navigation)
     if callback.message:
-        await callback.message.answer(f"ثبت حضور و غیاب جلسه {session_no} | {report['course_title']}\nبرای هر زبان‌آموز حاضر یا غایب را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        await callback.message.answer(
+            f"ثبت حضور و غیاب جلسه {session_no} | {report['course_title']}\\n"
+            f"زبان‌آموزان: {len(report['students'])} | صفحه {page} از {total_pages}\\n"
+            "برای هر زبان‌آموز حاضر یا غایب را انتخاب کنید:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+        )
     await callback.answer()
 
 
