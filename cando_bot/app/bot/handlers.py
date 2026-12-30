@@ -272,11 +272,14 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             report = await get_finance_report(session)
         await message.answer(
             "💰 گزارش مالی کندو\n"
-            f"فاکتورهای دوره: {report['course_invoice_count']} | {_format_irr(report['course_invoice_total_irr'])}\n"
-            f"فاکتورهای محصولات: {report['product_invoice_count']} | {_format_irr(report['product_invoice_total_irr'])}\n"
+            f"فاکتورهای دوره: {report['course_invoice_count']} | مبلغ: {_format_irr(report['course_invoice_total_irr'])}\n"
+            f"مانده شهریه: {report['course_unpaid_invoice_count']} فاکتور | {_format_irr(report['course_outstanding_irr'])}\n"
+            f"فاکتورهای محصولات: {report['product_invoice_count']} | مبلغ: {_format_irr(report['product_invoice_total_irr'])}\n"
+            f"مانده محصولات: {report['product_unpaid_invoice_count']} فاکتور | {_format_irr(report['product_outstanding_irr'])}\n"
+            f"کل مانده قطعی: {report['unpaid_invoice_count']} فاکتور | {_format_irr(report['outstanding_irr'])}\n"
             f"پرداخت تأییدشده: {report['verified_payment_count']} | {_format_irr(report['verified_payment_irr'])}\n"
             f"در انتظار بررسی: {report['pending_payment_count']} | {_format_irr(report['pending_payment_irr'])}\n"
-            f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {_format_irr(report['refunded_payment_irr'])}"
+            f"ردشده: {report['rejected_payment_count']} | بازپرداخت: {report['refunded_payment_count']} مورد، {_format_irr(report['refunded_payment_irr'])}"
         )
     elif action == "debtors":
         async with SessionFactory() as session:
@@ -1281,7 +1284,10 @@ async def admin_finance_report(message: Message) -> None:
         f"پرداخت تأییدشده: {report['verified_payment_count']} مورد | {_format_irr(report['verified_payment_irr'])}\n"
         f"در انتظار بررسی: {report['pending_payment_count']} مورد | {_format_irr(report['pending_payment_irr'])}\n"
         f"پرداخت ردشده: {report['rejected_payment_count']} مورد\n"
-        f"مبلغ بازپرداخت‌شده: {_format_irr(report['refunded_payment_irr'])}\n\n"
+        f"بازپرداخت ثبت‌شده: {report['refunded_payment_count']} مورد | {_format_irr(report['refunded_payment_irr'])}\n"
+        f"فاکتورهای دارای مانده: {report['unpaid_invoice_count']} مورد | {_format_irr(report['outstanding_irr'])}\n"
+        f"مانده شهریه: {report['course_unpaid_invoice_count']} فاکتور | {_format_irr(report['course_outstanding_irr'])}\n"
+        f"مانده محصولات: {report['product_unpaid_invoice_count']} فاکتور | {_format_irr(report['product_outstanding_irr'])}\n\n"
         "تمام مبالغ به ریال هستند. این گزارش مجموع فاکتورها، سفارش‌ها و پرداخت‌ها را جداگانه نشان می‌دهد؛ "
         "بنابراین این ارقام نباید با یکدیگر جمع شوند."
     )
