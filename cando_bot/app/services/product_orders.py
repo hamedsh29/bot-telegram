@@ -257,6 +257,18 @@ async def record_payment_refund(
         raise LookupError("Invoice owner not found")
 
     payment.status = PaymentStatus.REFUNDED.value
+    # A refunded payment must not leave an unpaid product order marked as paid.
+    # Preserve fulfilled orders: refunding money does not undo physical/digital fulfillment.
+    if order is not None and order.status == OrderStatus.PAID.value:
+        await session.flush()
+        verified_total = await session.scalar(
+            select(func.coalesce(func.sum(Payment.amount_irr), 0)).where(
+                Payment.invoice_id == invoice.id,
+                Payment.status == PaymentStatus.VERIFIED.value,
+            )
+        )
+        if int(verified_total or 0) < int(invoice.amount_irr):
+            order.status = OrderStatus.AWAITING_PAYMENT.value
     details = {"amount_irr": int(payment.amount_irr), "refund_scope": "full"}
     if reason:
         details["reason"] = reason.strip()[:500]
