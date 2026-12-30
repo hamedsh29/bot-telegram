@@ -19,7 +19,7 @@ def test_dictionary_normalizes_persian_arabic_characters_and_spaces():
 
 def test_word_of_day_is_deterministic_for_a_date():
     assert word_of_day(date(2026, 12, 30)) == word_of_day(date(2026, 12, 30))
-    assert len(WORDS) >= 25
+    assert len(WORDS) >= 45
 
 
 def test_quiz_questions_have_valid_answer_indexes():
@@ -28,3 +28,11 @@ def test_quiz_questions_have_valid_answer_indexes():
         for _question, options, answer, _explanation in questions:
             assert len(options) >= 2
             assert 0 <= answer < len(options)
+
+
+
+def test_sentence_building_quiz_has_valid_questions():
+    assert len(QUIZZES["sentence"]) >= 5
+    for _question, options, answer, _explanation in QUIZZES["sentence"]:
+        assert len(options) == 4
+        assert 0 <= answer < len(options)
