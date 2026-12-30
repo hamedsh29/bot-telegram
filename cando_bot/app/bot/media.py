@@ -287,3 +287,40 @@ async def my_learning(message: Message) -> None:
         except Exception as exc:
             logger.warning("Learner media delivery failed: %s", type(exc).__name__)
             await message.answer("ارسال یک فایل ناموفق بود؛ لطفاً به پشتیبانی اطلاع دهید.")
+
+
+async def send_course_preview(bot, chat_id: int, course_id: int) -> int:
+    """Deliver up to three public samples immediately after a learner picks a course."""
+    async with SessionFactory() as session:
+        rows = (await session.execute(text("""
+            SELECT a.media_type, a.telegram_file_id, a.title, a.caption
+            FROM course_media_assets m JOIN media_assets a ON a.id=m.media_asset_id
+            WHERE m.course_offering_id=:id AND m.is_active=true AND a.is_active=true
+              AND m.access_level='public'
+            ORDER BY CASE m.purpose WHEN 'cover' THEN 0 WHEN 'sample' THEN 1 ELSE 2 END,
+                     m.display_order, m.id
+            LIMIT 3
+        """), {"id": course_id})).mappings().all()
+    if rows:
+        await bot.send_message(chat_id, "🎧🎬 نمونه محتوای چندرسانه‌ای این دوره:")
+        for row in rows:
+            await _send_asset(bot, chat_id, row)
+    return len(rows)
+
+
+async def send_product_cover(bot, chat_id: int, product_id: int) -> int:
+    """Show one public cover/sample item in the independent-product catalog."""
+    async with SessionFactory() as session:
+        row = (await session.execute(text("""
+            SELECT a.media_type, a.telegram_file_id, a.title, a.caption
+            FROM product_media_assets m JOIN media_assets a ON a.id=m.media_asset_id
+            WHERE m.learning_product_id=:id AND m.is_active=true AND a.is_active=true
+              AND m.access_level='public'
+            ORDER BY CASE m.purpose WHEN 'cover' THEN 0 WHEN 'promo' THEN 1 ELSE 2 END,
+                     m.display_order, m.id
+            LIMIT 1
+        """), {"id": product_id})).mappings().first()
+    if row:
+        await _send_asset(bot, chat_id, row)
+        return 1
+    return 0
