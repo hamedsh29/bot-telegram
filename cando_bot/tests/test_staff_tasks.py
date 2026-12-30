@@ -27,7 +27,12 @@ class FakeSession:
         return None
 
     async def scalar(self, statement):
-        return next((u for u in self.users.values() if u.telegram_id == 909), None)
+        entity = statement.column_descriptions[0].get("entity")
+        if entity is StaffTask:
+            return next(iter(self.tasks.values()), None)
+        if entity is User:
+            return next((u for u in self.users.values() if u.telegram_id == 909), None)
+        return None
 
     async def scalars(self, statement):
         class Result:
@@ -121,7 +126,6 @@ def test_task_status_requires_assignee_role_and_completion_note():
     asyncio.run(run())
 
 
-
 def test_support_and_social_media_have_separate_entry_points_and_task_filters():
     from pathlib import Path
     handlers = Path("app/bot/handlers.py").read_text(encoding="utf-8")
@@ -150,13 +154,11 @@ def test_support_only_user_cannot_be_assigned_social_media_task():
     asyncio.run(run())
 
 
-
 def test_staff_task_migration_enables_row_level_security():
     from pathlib import Path
     migration = Path("alembic/versions/0010_staff_task_streams.py").read_text(encoding="utf-8")
     assert 'ALTER TABLE staff_tasks ENABLE ROW LEVEL SECURITY' in migration
     assert 'down_revision = "0009_teacher_course_assignments"' in migration
-
 
 
 def test_admin_task_overview_rejects_non_admin():
