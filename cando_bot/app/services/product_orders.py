@@ -219,6 +219,67 @@ async def review_manual_payment(
     return payment, int(telegram_id)
 
 
+async def record_payment_refund(
+    session: AsyncSession, *, payment_id: int, actor_user_id: int,
+    reason: str | None = None,
+) -> tuple[Payment, int]:
+    """Record a completed full refund; this function never transfers money."""
+    actor = await session.get(User, actor_user_id)
+    if actor is None or not actor.is_admin:
+        raise PermissionError("ثبت بازپرداخت فقط برای مدیر مجاز است.")
+    payment = await session.scalar(
+        select(Payment).where(Payment.id == payment_id).with_for_update()
+    )
+    if payment is None:
+        raise LookupError("Payment not found")
+    if payment.status != PaymentStatus.VERIFIED.value:
+        raise ValueError("فقط پرداخت تأییدشده و بازپرداخت‌نشده قابل ثبت بازپرداخت است.")
+    invoice = await session.scalar(
+        select(Invoice).where(Invoice.id == payment.invoice_id).with_for_update()
+    )
+    if invoice is None:
+        raise LookupError("Invoice not found")
+    owner_user_id = None
+    if invoice.product_order_id is not None:
+        order = await session.scalar(
+            select(ProductOrder).where(ProductOrder.id == invoice.product_order_id).with_for_update()
+        )
+        if order is None:
+            raise LookupError("Order not found")
+        owner_user_id = order.user_id
+    elif invoice.enrollment_id is not None:
+        owner_user_id = await session.scalar(
+            select(StudentProfile.user_id)
+            .join(Enrollment, Enrollment.student_id == StudentProfile.id)
+            .where(Enrollment.id == invoice.enrollment_id)
+        )
+    if owner_user_id is None:
+        raise LookupError("Invoice owner not found")
+
+    payment.status = PaymentStatus.REFUNDED.value
+    payment.verified_by_user_id = actor_user_id
+    details = {"amount_irr": int(payment.amount_irr), "refund_scope": "full"}
+    if reason:
+        details["reason"] = reason.strip()[:500]
+    session.add(AuditLog(
+        actor_user_id=actor_user_id, action="manual_payment_refunded",
+        entity_type="payment", entity_id=str(payment.id), details_json=details,
+    ))
+    telegram_id = await session.scalar(select(User.telegram_id).where(User.id == owner_user_id))
+    if telegram_id:
+        stage_notification(
+            session, dedupe_key=f"payment:{payment.id}:refunded",
+            recipient_telegram_id=int(telegram_id),
+            message_text=(
+                f"بازپرداخت کامل پرداخت شماره {payment.id} به مبلغ "
+                f"{int(payment.amount_irr):,} ریال در سامانه ثبت شد. "
+                "این پیام صرفاً ثبت سابقه را اعلام می‌کند؛ انتقال وجه خارج از بات انجام می‌شود."
+            ),
+        )
+    await session.commit()
+    return payment, int(telegram_id)
+
+
 async def list_pending_payments(session: AsyncSession, limit: int = 30):
     """List pending payments for both course invoices and independent products."""
     if not 1 <= limit <= 100:
