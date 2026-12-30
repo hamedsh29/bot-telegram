@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import text
 
 from app.config import settings
@@ -344,3 +344,238 @@ async def open_media_admin(callback: CallbackQuery) -> None:
             "فایل‌ها در تلگرام نگهداری می‌شوند و فقط شناسه و اطلاعاتشان در پایگاه داده ذخیره می‌شود."
         )
     await callback.answer()
+
+
+def media_admin_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ افزودن رسانه به دوره", callback_data="media:add:course"),
+         InlineKeyboardButton(text="➕ افزودن رسانه به محصول", callback_data="media:add:product")],
+        [InlineKeyboardButton(text="📂 فهرست رسانه‌های دوره‌ها", callback_data="media:list:course"),
+         InlineKeyboardButton(text="📂 فهرست رسانه‌های محصولات", callback_data="media:list:product")],
+        [InlineKeyboardButton(text="↩️ بازگشت به پنل مدیریت", callback_data="admin_dashboard:home")],
+    ])
+
+
+def media_targets_keyboard(target: str, rows) -> InlineKeyboardMarkup:
+    buttons = []
+    for row in rows:
+        label = row["title"] or f"بدون عنوان #{row['id']}"
+        buttons.append([InlineKeyboardButton(
+            text=f"{label[:45]} · #{row['id']}",
+            callback_data=f"media:target:{target}:{row['id']}"
+        )])
+    buttons.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data="admin_dashboard:media")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def media_purpose_keyboard(target: str, target_id: int) -> InlineKeyboardMarkup:
+    names = [("🖼 تصویر اصلی", "cover"), ("🎞 گالری", "gallery"),
+             ("📢 معرفی و تبلیغ", "promo"), ("👀 نمونه رایگان", "sample"),
+             ("📚 درس و محتوای آموزشی", "lesson")]
+    rows = [[InlineKeyboardButton(text=label, callback_data=f"media:purpose:{target}:{target_id}:{purpose}")]
+            for label, purpose in names]
+    rows.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data=f"media:add:{target}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def media_access_keyboard(target: str, target_id: int, purpose: str) -> InlineKeyboardMarkup:
+    names = [("🌍 عمومی و رایگان", "public"),
+             ("🎓 زبان‌آموز ثبت‌نام‌شده", "enrolled"),
+             ("🔒 فقط پس از پرداخت", "paid")]
+    rows = [[InlineKeyboardButton(text=label, callback_data=f"media:access:{target}:{target_id}:{purpose}:{access}")]
+            for label, access in names]
+    rows.append([InlineKeyboardButton(text="↩️ بازگشت", callback_data=f"media:target:{target}:{target_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def media_items_keyboard(target: str, target_id: int, rows) -> InlineKeyboardMarkup:
+    buttons = []
+    for row in rows:
+        state_label = "فعال" if row["is_active"] else "غیرفعال"
+        title = (row["title"] or row["media_type"])[:24]
+        buttons.append([InlineKeyboardButton(
+            text=f"{title} · {row['purpose']} · {state_label}",
+            callback_data=f"media:item:{target}:{row['id']}"
+        )])
+    buttons.append([InlineKeyboardButton(text="↩️ فهرست دوره‌ها/محصولات", callback_data=f"media:list:{target}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def media_item_actions_keyboard(target: str, association_id: int, active: bool) -> InlineKeyboardMarkup:
+    rows = []
+    if active:
+        rows.append([InlineKeyboardButton(text="غیرفعال‌سازی رسانه", callback_data=f"media:off:{target}:{association_id}")])
+    rows.append([InlineKeyboardButton(text="↩️ بازگشت به فهرست رسانه‌ها", callback_data=f"media:list:{target}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "admin_dashboard:media")
+async def open_media_admin(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.answer("مدیریت رسانه و محتوای آموزشی؛ عملیات را از منو انتخاب کنید:", reply_markup=media_admin_menu())
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:add:"))
+async def media_add_choose_target(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    target = callback.data.rsplit(":", 1)[-1]
+    if target not in {"course", "product"}:
+        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        return
+    table = "course_offerings" if target == "course" else "learning_products"
+    async with SessionFactory() as session:
+        rows = (await session.execute(text(
+            f"SELECT id, title FROM {table} WHERE is_active=true ORDER BY title"
+        ))).mappings().all()
+    if not rows:
+        await callback.answer("مورد فعالی پیدا نشد.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.answer("ابتدا دوره یا محصول موردنظر را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:target:"))
+async def media_choose_purpose(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit():
+        await callback.answer("انتخاب نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.answer("نوع رسانه را مشخص کنید:", reply_markup=media_purpose_keyboard(target, int(raw_id)))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:purpose:"))
+async def media_choose_access(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id, purpose = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit() or purpose not in {"cover","gallery","promo","sample","lesson"}:
+        await callback.answer("انتخاب نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.answer("سطح دسترسی این رسانه را انتخاب کنید:", reply_markup=media_access_keyboard(target, int(raw_id), purpose))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:access:"))
+async def media_start_upload(callback: CallbackQuery, state: FSMContext) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id, purpose, access = callback.data.split(":")
+    if target not in {"course","product"} or not raw_id.isdigit() or purpose not in {"cover","gallery","promo","sample","lesson"} or access not in {"public","enrolled","paid"}:
+        await callback.answer("انتخاب نامعتبر است.", show_alert=True)
+        return
+    table = "course_offerings" if target == "course" else "learning_products"
+    async with SessionFactory() as session:
+        exists = await session.scalar(text(f"SELECT EXISTS(SELECT 1 FROM {table} WHERE id=:id AND is_active=true)"), {"id": int(raw_id)})
+    if not exists:
+        await callback.answer("مورد انتخاب‌شده دیگر فعال نیست.", show_alert=True)
+        return
+    await state.set_state(MediaUploadStates.waiting_for_file)
+    await state.update_data(target=target, target_id=int(raw_id), purpose=purpose, access=access)
+    if callback.message:
+        await callback.message.answer("حالا فایل عکس، ویدئو، صوت یا سند را بفرستید. عنوان و توضیح را در کپشن بنویسید. برای انصراف، دکمه لغو را بزنید.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="لغو بارگذاری", callback_data="media:cancel")]]))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "media:cancel", MediaUploadStates.waiting_for_file)
+async def media_cancel_from_menu(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    if callback.message:
+        await callback.message.answer("بارگذاری لغو شد.", reply_markup=media_admin_menu())
+    await callback.answer("لغو شد")
+
+
+@router.callback_query(F.data.startswith("media:list:"))
+async def media_choose_list_target(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    target = callback.data.rsplit(":",1)[-1]
+    if target not in {"course","product"}:
+        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        return
+    table = "course_offerings" if target == "course" else "learning_products"
+    async with SessionFactory() as session:
+        rows = (await session.execute(text(f"SELECT id, title FROM {table} WHERE is_active=true ORDER BY title"))).mappings().all()
+    if callback.message:
+        await callback.message.answer("برای مشاهده رسانه‌ها، مورد را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:item:"))
+async def media_show_item(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course","product"} or not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    async with SessionFactory() as session:
+        row = (await session.execute(text(f"""
+            SELECT m.id, a.media_type, a.title, a.caption, m.purpose, m.access_level, m.is_active
+            FROM {table} m JOIN media_assets a ON a.id=m.media_asset_id WHERE m.id=:id
+        """), {"id": int(raw_id)})).mappings().first()
+    if not row:
+        await callback.answer("رسانه پیدا نشد.", show_alert=True)
+        return
+    detail = f"رسانه #{row['id']}\nنوع: {row['media_type']}\nعنوان: {row['title'] or 'بدون عنوان'}\nکاربرد: {row['purpose']}\nدسترسی: {row['access_level']}\nوضعیت: {'فعال' if row['is_active'] else 'غیرفعال'}"
+    if callback.message:
+        await callback.message.answer(detail, reply_markup=media_item_actions_keyboard(target, int(raw_id), row["is_active"]))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:off:"))
+async def media_deactivate_from_menu(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course","product"} or not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    async with SessionFactory() as session:
+        result = await session.execute(text(f"UPDATE {table} SET is_active=false WHERE id=:id AND is_active=true"), {"id": int(raw_id)})
+        await session.commit()
+    if callback.message:
+        await callback.message.answer("رسانه غیرفعال شد؛ فایل اصلی و سوابق حذف نشد." if result.rowcount else "این رسانه قبلاً غیرفعال شده یا وجود ندارد.", reply_markup=media_admin_menu())
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:product_preview:"))
+async def media_product_preview_callback(callback: CallbackQuery) -> None:
+    raw_id = callback.data.rsplit(":",1)[-1]
+    if not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    if callback.message:
+        await _send_public_media(callback.message, "product", int(raw_id))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "learner:my_learning")
+async def learner_my_learning_menu(callback: CallbackQuery) -> None:
+    if callback.message:
+        await my_learning(callback.message)
+    await callback.answer()
+
+
+@router.message(F.text == "🎧 محتوای آموزشی من")
+async def learner_my_learning_message(message: Message) -> None:
+    await my_learning(message)
