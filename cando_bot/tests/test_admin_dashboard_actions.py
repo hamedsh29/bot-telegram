@@ -101,3 +101,12 @@ def test_student_national_code_unique_migration_has_duplicate_preflight():
     assert 'down_revision = "0011_imported_student_links"' in migration
     assert "GROUP BY national_code HAVING COUNT(*) > 1" in migration
     assert "uq_student_profiles_national_code_not_null" in migration
+
+
+def test_teacher_course_assignments_table_has_rls_migration():
+    migration = Path(
+        "alembic/versions/0013_teacher_assignment_rls.py"
+    ).read_text(encoding="utf-8")
+    assert 'revision = "0013_teacher_assignment_rls"' in migration
+    assert 'down_revision = "0012_student_national_code"' in migration
+    assert 'ALTER TABLE teacher_course_assignments ENABLE ROW LEVEL SECURITY' in migration
