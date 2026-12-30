@@ -20,7 +20,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("chat_type IN ('channel', 'group')", name="ck_broadcast_target_type"),
     )
-    op.create_index("ix_broadcast_targets_active_type", "broadcast_targets", ["is_active", "chat_type"])
+    op.create_index("ix_broadcast_targets_active_type", "broadcast_targets", ["is_active", "chat_type"])\n    op.execute("ALTER TABLE broadcast_targets ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
