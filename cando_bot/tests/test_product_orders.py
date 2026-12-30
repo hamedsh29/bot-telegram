@@ -200,6 +200,7 @@ def test_refund_service_is_admin_only_full_refund_and_audited():
     assert "actor is None or not actor.is_admin" in source
     assert "PaymentStatus.VERIFIED.value" in source
     assert "PaymentStatus.REFUNDED.value" in source
+    assert "payment.verified_by_user_id = actor_user_id" not in source
     assert 'action="manual_payment_refunded"' in source
     assert 'entity_id=str(payment.id)' in source
     assert 'refund_scope' in source
