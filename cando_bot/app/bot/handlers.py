@@ -42,6 +42,24 @@ router = Router()
 logger = logging.getLogger(__name__)
 
 
+async def _send_channel_report(bot, report_text: str, source_message: Message | None = None) -> None:
+    """Deliver an operational report to the configured CANDO reports channel."""
+    channel_id = settings.report_channel_id
+    if not channel_id:
+        logger.warning("Report channel is not configured; report was not delivered")
+        return
+    try:
+        if source_message is not None:
+            await bot.copy_message(
+                chat_id=channel_id,
+                from_chat_id=source_message.chat.id,
+                message_id=source_message.message_id,
+            )
+        await bot.send_message(channel_id, report_text)
+    except Exception:
+        logger.exception("Could not deliver CANDO operational report to channel %s", channel_id)
+
+
 class RegistrationStates(StatesGroup):
     full_name = State()
     mobile = State()
@@ -1411,12 +1429,15 @@ async def pay_product_invoice(message: Message) -> None:
         f"رسید: {'پیوست شد' if receipt_file_id else 'ارسال نشد'}\n"
         "وضعیت: در انتظار تأیید مدیر"
     )
+    report_text = (
+        f"💳 درخواست پرداخت جدید | شناسه پرداخت: {payment.id}\n"
+        f"کاربر تلگرام: {message.from_user.id} | فاکتور: {parts[1]}\n"
+        f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or '—'}\n"
+        f"رسید: {'پیوست شده' if receipt_file_id else 'ارسال نشده'} | وضعیت: در انتظار بررسی مدیر"
+    )
+    await _send_channel_report(message.bot, report_text, message if receipt_file_id else None)
     if receipt_file_id:
-        admin_caption = (
-            f"رسید پرداخت جدید | شناسه پرداخت: {payment.id}\n"
-            f"کاربر تلگرام: {message.from_user.id} | فاکتور: {parts[1]}\n"
-            f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or '—'}"
-        )
+        admin_caption = report_text
         for admin_id in settings.admin_ids:
             try:
                 await message.bot.copy_message(
