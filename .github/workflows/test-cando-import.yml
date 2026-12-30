@@ -1,0 +1,33 @@
+name: CANDO import safety tests
+
+on:
+  push:
+    branches:
+      - cando-import-hardening
+  pull_request:
+    branches:
+      - main
+      - cando-v6-deploy
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cando_bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: cando_bot/pyproject.toml
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Run test suite
+        run: pytest -q
