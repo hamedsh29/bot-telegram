@@ -351,9 +351,23 @@ async def open_learner_tools(message: Message) -> None:
     await message.answer("ابزارهای یادگیری زبان:", reply_markup=learner_tools_keyboard())
 
 
+@router.callback_query(F.data == "language:open_tools")
+async def open_learner_tools_inline(callback: CallbackQuery) -> None:
+    if callback.message:
+        await callback.message.answer("ابزارهای یادگیری زبان:", reply_markup=learner_tools_keyboard())
+    await callback.answer()
+
+
 @router.message(F.text == "🎮 بازی و سرگرمی")
 async def open_games(message: Message) -> None:
     await message.answer("یک بازی را انتخاب کن:", reply_markup=games_keyboard())
+
+
+@router.callback_query(F.data == "language:open_games")
+async def open_games_inline(callback: CallbackQuery) -> None:
+    if callback.message:
+        await callback.message.answer("یک بازی را انتخاب کن:", reply_markup=games_keyboard())
+    await callback.answer()
 
 
 @router.message(F.text == "📖 دیکشنری")
