@@ -136,7 +136,8 @@ async def start(message: Message, state: FSMContext) -> None:
         )
         return
     await ensure_user(message, True)
-    await message.answer("به سامانه هوشمند آموزشی و مدیریتی کندو خوش آمدید.", reply_markup=main_menu())
+    admin_access = await _admin_user(message.from_user.id)
+    await message.answer("به سامانه هوشمند آموزشی کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
 
 
 @router.callback_query(F.data == "check_membership")
@@ -146,7 +147,8 @@ async def check_membership(callback: CallbackQuery) -> None:
         return
     if callback.message:
         await ensure_user(callback.message, True)
-        await callback.message.answer("عضویت تأیید شد. به کندو خوش آمدید.", reply_markup=main_menu())
+        admin_access = await _admin_user(callback.from_user.id)
+        await callback.message.answer("عضویت تأیید شد. به کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
     await callback.answer("تأیید شد")
 
 
@@ -273,6 +275,16 @@ async def _send_pending_enrollments(target, page: int = 1, *, support_readonly: 
             reply_markup=admin_enrollments_keyboard(rows, page=page, total=total),
         )
 
+
+@router.message(F.text == "🛠 منوی مدیریت")
+async def open_admin_menu_from_main(message: Message) -> None:
+    if await _admin_user(message.from_user.id) is None:
+        await message.answer("دسترسی به منوی مدیریت برای این حساب مجاز نیست.")
+        return
+    await message.answer(
+        "🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:",
+        reply_markup=admin_dashboard_keyboard(),
+    )
 
 @router.message(Command("admin"))
 async def admin_panel(message: Message) -> None:
