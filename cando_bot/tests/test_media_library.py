@@ -63,3 +63,19 @@ def test_media_target_keyboard_keeps_list_flow_separate():
     rows = [{"id": 9, "title": "CandoPack"}]
     keyboard = media_targets_keyboard("product", rows, mode="list_target")
     assert keyboard.inline_keyboard[0][0].callback_data == "media:list_target:product:9"
+
+
+def test_media_item_actions_include_preview_and_state_appropriate_toggle():
+    from app.bot.media import media_item_actions_keyboard
+
+    active = media_item_actions_keyboard("course", 12, True)
+    active_callbacks = [button.callback_data for row in active.inline_keyboard for button in row]
+    assert "media:preview:course:12" in active_callbacks
+    assert "media:off:course:12" in active_callbacks
+    assert "media:on:course:12" not in active_callbacks
+
+    inactive = media_item_actions_keyboard("product", 18, False)
+    inactive_callbacks = [button.callback_data for row in inactive.inline_keyboard for button in row]
+    assert "media:preview:product:18" in inactive_callbacks
+    assert "media:on:product:18" in inactive_callbacks
+    assert "media:off:product:18" not in inactive_callbacks
