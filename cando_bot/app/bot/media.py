@@ -424,7 +424,7 @@ async def media_add_choose_target(callback: CallbackQuery) -> None:
         await callback.answer("مورد فعالی پیدا نشد.", show_alert=True)
         return
     if callback.message:
-        await callback.message.answer("ابتدا دوره یا محصول موردنظر را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows, mode="list_target"))
+        await callback.message.answer("ابتدا دوره یا محصول موردنظر را انتخاب کنید:", reply_markup=media_targets_keyboard(target, rows, mode="target"))
     await callback.answer()
 
 
