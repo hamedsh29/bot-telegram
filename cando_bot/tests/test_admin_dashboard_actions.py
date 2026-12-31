@@ -110,3 +110,28 @@ def test_teacher_course_assignments_table_has_rls_migration():
     assert 'revision = "0013_teacher_assignment_rls"' in migration
     assert 'down_revision = "0012_student_national_code"' in migration
     assert 'ALTER TABLE teacher_course_assignments ENABLE ROW LEVEL SECURITY' in migration
+
+
+def test_product_payment_dashboard_uses_inline_review_buttons():
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index('elif action == "product_payments":')
+    end = source.index('elif action == "attendance":', start)
+    dashboard = source[start:end]
+    assert 'admin_payment_review:{payment.id}:verified' in dashboard
+    assert 'admin_payment_review:{payment.id}:rejected' in dashboard
+    assert "InlineKeyboardMarkup(inline_keyboard=buttons)" in dashboard
+    assert "/payment_decide" not in dashboard
+
+
+def test_inline_payment_review_requires_admin_and_rejection_reason():
+    source = Path("app/bot/handlers.py").read_text(encoding="utf-8")
+    start = source.index('@router.callback_query(F.data.startswith("admin_payment_review:"))')
+    end = source.index('@router.message(Command("payment_decide"))', start)
+    workflow = source[start:end]
+    assert "await _admin_user(callback.from_user.id)" in workflow
+    assert "await _admin_user(message.from_user.id)" in workflow
+    assert "PaymentReviewStates.rejection_reason" in workflow
+    assert 'decision="verified"' in workflow
+    assert 'decision="rejected"' in workflow
+    assert "rejection_reason=reason" in workflow
+    assert "admin_payment_review_cancel" in workflow
