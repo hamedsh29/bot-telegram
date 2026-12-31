@@ -96,6 +96,10 @@ class PlacementResultStates(StatesGroup):
     level = State()
 
 
+class PaymentReviewStates(StatesGroup):
+    rejection_reason = State()
+
+
 async def membership_ok(bot, telegram_id: int) -> bool:
     try:
         member = await bot.get_chat_member(settings.required_channel_id, telegram_id)
@@ -458,15 +462,24 @@ async def admin_dashboard_action(callback: CallbackQuery, state: FSMContext) -> 
             await message.answer("پرداختی در انتظار بررسی نیست.")
         else:
             lines = ["💳 پرداخت‌های دوره‌ها و محصولات مستقل"]
+            buttons = []
             for payment, invoice_no, order_no, enrollment_id, user_id, telegram_id in rows:
                 source = f"سفارش {order_no}" if order_no else f"ثبت‌نام #{enrollment_id}"
                 lines.append(
                     f"پرداخت #{payment.id} | فاکتور {invoice_no} | {source}\n"
-                    f"مبلغ: {_format_irr(payment.amount_irr)} | رهگیری: {payment.tracking_code or 'ثبت نشده'}\n"
-                    f"تأیید: /payment_decide {payment.id} verified | "
-                    f"رد: /payment_decide {payment.id} rejected"
+                    f"مبلغ: {_format_irr(payment.amount_irr)} | کاربر: {telegram_id}\n"
+                    f"رهگیری: {payment.tracking_code or 'ثبت نشده'}"
                 )
-            await message.answer("\n\n".join(lines))
+                buttons.append([
+                    InlineKeyboardButton(text=f"✅ تأیید #{payment.id}",
+                        callback_data=f"admin_payment_review:{payment.id}:verified"),
+                    InlineKeyboardButton(text=f"❌ رد #{payment.id}",
+                        callback_data=f"admin_payment_review:{payment.id}:rejected"),
+                ])
+            await message.answer(
+                "\n\n".join(lines),
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+            )
     elif action == "attendance":
         async with SessionFactory() as session:
             courses = (await session.scalars(
@@ -1619,6 +1632,98 @@ async def report_channel_payment_decision(callback: CallbackQuery) -> None:
         except Exception:
             logger.exception("Could not update payment report message %s", payment_id)
     await callback.answer(f"پرداخت #{payment_id} {status_label}")
+
+@router.callback_query(F.data.startswith("admin_payment_review:"))
+async def admin_payment_review_start(callback: CallbackQuery, state: FSMContext) -> None:
+    admin = await _admin_user(callback.from_user.id)
+    if admin is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    try:
+        _, payment_id_raw, decision = callback.data.split(":")
+        payment_id = int(payment_id_raw)
+    except (ValueError, AttributeError):
+        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        return
+    if decision == "rejected":
+        await state.clear()
+        await state.set_state(PaymentReviewStates.rejection_reason)
+        await state.update_data(payment_id=payment_id)
+        if callback.message:
+            await callback.message.answer(
+                f"دلیل رد پرداخت #{payment_id} را بنویسید.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="↩️ انصراف", callback_data="admin_payment_review_cancel")
+                ]]),
+            )
+        await callback.answer("در انتظار ثبت دلیل رد")
+        return
+    if decision != "verified":
+        await callback.answer("تصمیم نامعتبر است.", show_alert=True)
+        return
+    try:
+        async with SessionFactory() as session:
+            payment, telegram_id = await review_manual_payment(
+                session, payment_id=payment_id, actor_user_id=admin.id,
+                decision="verified", rejection_reason=None,
+            )
+    except (ValueError, LookupError) as exc:
+        await callback.answer(f"بررسی پرداخت انجام نشد: {exc}", show_alert=True)
+        return
+    except Exception:
+        logger.exception("Admin payment approval failed")
+        await callback.answer("خطای داخلی هنگام بررسی پرداخت رخ داد.", show_alert=True)
+        return
+    if callback.message:
+        await callback.message.answer(
+            f"پرداخت #{payment.id} با موفقیت تأیید شد. وضعیت: {payment.status}"
+        )
+    await callback.answer("پرداخت تأیید شد")
+
+
+@router.callback_query(F.data == "admin_payment_review_cancel")
+async def admin_payment_review_cancel(callback: CallbackQuery, state: FSMContext) -> None:
+    admin = await _admin_user(callback.from_user.id)
+    if admin is None:
+        await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
+        return
+    await state.clear()
+    if callback.message:
+        await callback.message.answer("فرایند بررسی پرداخت لغو شد.")
+    await callback.answer("لغو شد")
+
+
+@router.message(PaymentReviewStates.rejection_reason, F.text)
+async def admin_payment_rejection_reason(message: Message, state: FSMContext) -> None:
+    admin = await _admin_user(message.from_user.id)
+    if admin is None:
+        await state.clear()
+        await message.answer("دسترسی غیرمجاز است.")
+        return
+    reason = (message.text or "").strip()
+    if not reason or len(reason) > 500:
+        await message.answer("دلیل رد باید بین ۱ تا ۵۰۰ نویسه باشد.")
+        return
+    data = await state.get_data()
+    try:
+        payment_id = int(data["payment_id"])
+        async with SessionFactory() as session:
+            payment, telegram_id = await review_manual_payment(
+                session, payment_id=payment_id, actor_user_id=admin.id,
+                decision="rejected", rejection_reason=reason,
+            )
+    except (KeyError, ValueError, LookupError) as exc:
+        await state.clear()
+        await message.answer(f"رد پرداخت انجام نشد: {exc}")
+        return
+    except Exception:
+        logger.exception("Admin payment rejection failed")
+        await state.clear()
+        await message.answer("خطای داخلی هنگام رد پرداخت رخ داد.")
+        return
+    await state.clear()
+    await message.answer(f"پرداخت #{payment.id} رد شد. دلیل ثبت‌شده: {reason}")
+
 
 @router.message(Command("payment_decide"))
 @router.message(Command("pack_payment_decide"))
