@@ -399,9 +399,13 @@ def media_items_keyboard(target: str, target_id: int, rows) -> InlineKeyboardMar
 
 
 def media_item_actions_keyboard(target: str, association_id: int, active: bool) -> InlineKeyboardMarkup:
-    rows = []
+    rows = [[InlineKeyboardButton(
+        text="👁 پیش‌نمایش رسانه", callback_data=f"media:preview:{target}:{association_id}"
+    )]]
     if active:
         rows.append([InlineKeyboardButton(text="غیرفعال‌سازی رسانه", callback_data=f"media:off:{target}:{association_id}")])
+    else:
+        rows.append([InlineKeyboardButton(text="♻️ فعال‌سازی مجدد رسانه", callback_data=f"media:on:{target}:{association_id}")])
     rows.append([InlineKeyboardButton(text="↩️ بازگشت به فهرست رسانه‌ها", callback_data=f"media:list:{target}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -572,6 +576,58 @@ async def media_show_item(callback: CallbackQuery) -> None:
     detail = f"رسانه #{row['id']}\nنوع: {row['media_type']}\nعنوان: {row['title'] or 'بدون عنوان'}\nکاربرد: {row['purpose']}\nدسترسی: {row['access_level']}\nوضعیت: {'فعال' if row['is_active'] else 'غیرفعال'}"
     if callback.message:
         await callback.message.answer(detail, reply_markup=media_item_actions_keyboard(target, int(raw_id), row["is_active"]))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:preview:"))
+async def media_preview_from_menu(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    async with SessionFactory() as session:
+        row = (await session.execute(text(f"""
+            SELECT a.media_type, a.telegram_file_id, a.title, a.caption
+            FROM {table} m JOIN media_assets a ON a.id=m.media_asset_id
+            WHERE m.id=:id AND m.is_active=true AND a.is_active=true
+        """), {"id": int(raw_id)})).mappings().first()
+    if not row:
+        await callback.answer("رسانه فعال پیدا نشد.", show_alert=True)
+        return
+    try:
+        if callback.message:
+            await _send_asset(callback.bot, callback.message.chat.id, row)
+        await callback.answer("پیش‌نمایش ارسال شد.")
+    except Exception:
+        logger.exception("Admin media preview failed")
+        await callback.answer("ارسال پیش‌نمایش ناموفق بود.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("media:on:"))
+async def media_reactivate_from_menu(callback: CallbackQuery) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    async with SessionFactory() as session:
+        result = await session.execute(
+            text(f"UPDATE {table} SET is_active=true WHERE id=:id AND is_active=false"),
+            {"id": int(raw_id)},
+        )
+        await session.commit()
+    if callback.message:
+        await callback.message.answer(
+            "رسانه دوباره فعال شد." if result.rowcount else "رسانه وجود ندارد یا از قبل فعال است.",
+            reply_markup=media_admin_menu(),
+        )
     await callback.answer()
 
 
