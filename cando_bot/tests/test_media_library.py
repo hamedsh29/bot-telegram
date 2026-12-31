@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.bot.media import _extract_media, _send_asset
+from app.bot.media import _extract_media, _send_asset, media_targets_keyboard
 
 
 def test_extracts_largest_photo_variant():
@@ -51,3 +51,15 @@ async def test_video_note_is_sent_without_caption():
     }
     await _send_asset(bot, 987, row)
     bot.send_video_note.assert_awaited_once_with(chat_id=987, video_note="note-file")
+
+
+def test_media_target_keyboard_routes_add_flow_to_target_callback():
+    rows = [{"id": 7, "title": "Starter English"}]
+    keyboard = media_targets_keyboard("course", rows, mode="target")
+    assert keyboard.inline_keyboard[0][0].callback_data == "media:target:course:7"
+
+
+def test_media_target_keyboard_keeps_list_flow_separate():
+    rows = [{"id": 9, "title": "CandoPack"}]
+    keyboard = media_targets_keyboard("product", rows, mode="list_target")
+    assert keyboard.inline_keyboard[0][0].callback_data == "media:list_target:product:9"
