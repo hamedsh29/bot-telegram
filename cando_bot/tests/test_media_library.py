@@ -79,3 +79,12 @@ def test_media_item_actions_include_preview_and_state_appropriate_toggle():
     assert "media:preview:product:18" in inactive_callbacks
     assert "media:on:product:18" in inactive_callbacks
     assert "media:off:product:18" not in inactive_callbacks
+
+
+
+def test_media_item_actions_include_metadata_edit():
+    from app.bot.media import media_item_actions_keyboard
+
+    keyboard = media_item_actions_keyboard("course", 31, True)
+    callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+    assert "media:edit:course:31" in callbacks
