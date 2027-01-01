@@ -41,7 +41,7 @@ async def assign_teacher_course(
     session: AsyncSession, *, teacher_telegram_id: int, course_id: int, actor_user_id: int
 ) -> TeacherCourseAssignment:
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند دوره را به مدرس اختصاص دهد.")
     teacher = await session.scalar(select(User).where(User.telegram_id == teacher_telegram_id))
     if teacher is None or teacher.status != "active" or not teacher.is_teacher:
@@ -75,7 +75,7 @@ async def unassign_teacher_course(
     session: AsyncSession, *, teacher_telegram_id: int, course_id: int, actor_user_id: int
 ) -> bool:
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند تخصیص دوره را لغو کند.")
     teacher = await session.scalar(select(User).where(User.telegram_id == teacher_telegram_id))
     if teacher is None:
