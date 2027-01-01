@@ -188,7 +188,7 @@ def _format_irr(amount: int) -> str:
 async def _admin_user(telegram_id: int):
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-        if user is None:
+        if user is None or user.status != "active":
             return None
         if telegram_id in settings.admin_ids and not user.is_admin:
             user.is_admin = True
@@ -198,7 +198,7 @@ async def _admin_user(telegram_id: int):
 async def _support_user(telegram_id: int):
     async with SessionFactory() as session:
         user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-        if user is None:
+        if user is None or user.status != "active":
             return None
         if telegram_id in settings.admin_ids and not user.is_admin:
             user.is_admin = True

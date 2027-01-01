@@ -23,12 +23,17 @@ class MediaUploadStates(StatesGroup):
 
 
 async def _is_admin(telegram_id: int) -> bool:
-    if telegram_id in settings.admin_ids:
-        return True
+    # Configured admin IDs are a bootstrap grant, not a bypass for blocked users.
     async with SessionFactory() as session:
         return bool(await session.scalar(text(
-            "SELECT EXISTS (SELECT 1 FROM users WHERE telegram_id=:tid AND is_admin=true AND status='active')"
-        ), {"tid": telegram_id}))
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM users
+                WHERE telegram_id=:tid AND status='active'
+                  AND (is_admin=true OR :configured_admin=true)
+            )
+            """
+        ), {"tid": telegram_id, "configured_admin": telegram_id in settings.admin_ids}))
 
 
 def _extract_media(message: Message):
