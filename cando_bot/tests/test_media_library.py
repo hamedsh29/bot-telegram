@@ -88,3 +88,24 @@ def test_media_item_actions_include_metadata_edit():
     keyboard = media_item_actions_keyboard("course", 31, True)
     callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
     assert "media:edit:course:31" in callbacks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["blocked", "pending", "active"])
+async def test_configured_media_admin_requires_active_user(monkeypatch, status):
+    from app.bot import media
+    session = AsyncMock()
+    async def scalar(statement, params):
+        assert "status='active'" in str(statement)
+        assert params["tid"] == 123456
+        assert params["configured_admin"] is True
+        return status == "active"
+    session.scalar = AsyncMock(side_effect=scalar)
+    class SessionContext:
+        async def __aenter__(self): return session
+        async def __aexit__(self, *args): return False
+    monkeypatch.setattr(media, "SessionFactory", lambda: SessionContext())
+    monkeypatch.setattr(media.settings, "admin_ids", [123456])
+    access = await media._is_admin(123456)
+    assert access is (status == "active")
+    session.scalar.assert_awaited_once()
