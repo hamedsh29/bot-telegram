@@ -104,7 +104,7 @@ async def test_configured_media_admin_requires_active_user(monkeypatch, status):
             return False
 
     monkeypatch.setattr(media, "SessionFactory", lambda: SessionContext())
-    monkeypatch.setattr(media.settings, "admin_ids", {123456})
+    monkeypatch.setattr(media.settings, "admin_telegram_ids", "123456")
     access = await media._is_admin(123456)
     assert access is (status == "active")
     session.scalar.assert_awaited_once()
