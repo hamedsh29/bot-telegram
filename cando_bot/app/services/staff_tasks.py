@@ -17,7 +17,7 @@ async def set_social_media_access(
     session: AsyncSession, *, telegram_id: int, enabled: bool, actor_user_id: int
 ) -> User:
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند دسترسی شبکه‌های اجتماعی را تغییر دهد.")
     user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
@@ -85,7 +85,7 @@ async def list_staff_tasks(
         raise ValueError("limit باید بین ۱ تا ۵۰ باشد.")
     user = await session.get(User, user_id)
     allowed = user is not None and (
-        user.is_admin or (user.is_support if category == "support" else user.is_social_media)
+        user.status == "active" and (user.is_admin or (user.is_support if category == "support" else user.is_social_media))
     )
     if not allowed:
         raise PermissionError("به این بخش وظایف دسترسی ندارید.")
