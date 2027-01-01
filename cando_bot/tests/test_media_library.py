@@ -79,3 +79,23 @@ def test_media_item_actions_include_preview_and_state_appropriate_toggle():
     assert "media:preview:product:18" in inactive_callbacks
     assert "media:on:product:18" in inactive_callbacks
     assert "media:off:product:18" not in inactive_callbacks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,expected", [("blocked", False), ("pending", False), ("active", True)])
+async def test_configured_media_admin_requires_active_user(monkeypatch, status, expected):
+    from app.bot import media
+
+    session = AsyncMock()
+    session.scalar = AsyncMock(return_value=expected)
+    class SessionContext:
+        async def __aenter__(self):
+            return session
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(media, "SessionFactory", lambda: SessionContext())
+    monkeypatch.setattr(media.settings, "admin_ids", {123456})
+    access = await media._is_admin(123456)
+    assert access is expected
+    session.scalar.assert_awaited_once()
