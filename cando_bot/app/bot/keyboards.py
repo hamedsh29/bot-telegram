@@ -1,7 +1,12 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
-def main_menu(is_admin: bool = False) -> InlineKeyboardMarkup:
+def main_menu(
+    is_admin: bool = False,
+    is_teacher: bool = False,
+    is_support: bool = False,
+    is_social_media: bool = False,
+) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="📚 مشاهده دوره‌ها", callback_data="main_menu:courses"),
          InlineKeyboardButton(text="🛍 محصولات مستقل", callback_data="main_menu:products")],
@@ -15,6 +20,12 @@ def main_menu(is_admin: bool = False) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="ℹ️ درباره کندو", callback_data="main_menu:about"),
          InlineKeyboardButton(text="☎️ ارتباط با پشتیبانی", callback_data="main_menu:support")],
     ]
+    if is_teacher:
+        rows.append([InlineKeyboardButton(text="🧑‍🏫 پنل مدرس", callback_data="main_menu:teacher")])
+    if is_support:
+        rows.append([InlineKeyboardButton(text="📞 پنل پشتیبانی", callback_data="main_menu:support_panel")])
+    if is_social_media:
+        rows.append([InlineKeyboardButton(text="📣 پنل شبکه‌های اجتماعی", callback_data="main_menu:social_media")])
     if is_admin:
         rows.append([InlineKeyboardButton(text="🛠 منوی مدیریت", callback_data="main_menu:admin")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
