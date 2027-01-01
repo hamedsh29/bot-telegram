@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class MediaUploadStates(StatesGroup):
     waiting_for_file = State()
+    waiting_for_metadata = State()
 
 
 async def _is_admin(telegram_id: int) -> bool:
@@ -402,6 +403,7 @@ def media_item_actions_keyboard(target: str, association_id: int, active: bool) 
     rows = [[InlineKeyboardButton(
         text="👁 پیش‌نمایش رسانه", callback_data=f"media:preview:{target}:{association_id}"
     )]]
+    rows.append([InlineKeyboardButton(text="✏️ ویرایش عنوان و توضیحات", callback_data=f"media:edit:{target}:{association_id}")])
     if active:
         rows.append([InlineKeyboardButton(text="غیرفعال‌سازی رسانه", callback_data=f"media:off:{target}:{association_id}")])
     else:
@@ -577,6 +579,52 @@ async def media_show_item(callback: CallbackQuery) -> None:
     if callback.message:
         await callback.message.answer(detail, reply_markup=media_item_actions_keyboard(target, int(raw_id), row["is_active"]))
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("media:edit:"))
+async def media_edit_metadata_start(callback: CallbackQuery, state: FSMContext) -> None:
+    if not await _is_admin(callback.from_user.id):
+        await callback.answer("فقط مدیر مجاز است.", show_alert=True)
+        return
+    _, _, target, raw_id = callback.data.split(":")
+    if target not in {"course", "product"} or not raw_id.isdigit():
+        await callback.answer("شناسه نامعتبر است.", show_alert=True)
+        return
+    table = "course_media_assets" if target == "course" else "product_media_assets"
+    async with SessionFactory() as session:
+        exists = await session.scalar(text(f"SELECT EXISTS(SELECT 1 FROM {table} WHERE id=:id)"), {"id": int(raw_id)})
+    if not exists:
+        await callback.answer("رسانه پیدا نشد.", show_alert=True)
+        return
+    await state.set_state(MediaUploadStates.waiting_for_metadata)
+    await state.update_data(media_target=target, association_id=int(raw_id))
+    if callback.message:
+        await callback.message.answer("عنوان و توضیحات را در یک پیام بفرستید: خط اول عنوان (حداکثر ۲۵۰ نویسه) و خط‌های بعد توضیحات. برای حذف عنوان، خط اول را خالی بگذارید.")
+    await callback.answer()
+
+
+@router.message(MediaUploadStates.waiting_for_metadata)
+async def media_edit_metadata_save(message: Message, state: FSMContext) -> None:
+    if not message.from_user or not await _is_admin(message.from_user.id):
+        await state.clear()
+        return
+    raw = message.text or ""
+    if not raw.strip():
+        await message.answer("متن ویرایش خالی است؛ عنوان و توضیحات را ارسال کنید.")
+        return
+    data = await state.get_data()
+    table = "course_media_assets" if data["media_target"] == "course" else "product_media_assets"
+    parts = raw.split("\n", 1)
+    title = parts[0].strip()[:250] or None
+    caption = (parts[1].strip() or None) if len(parts) > 1 else None
+    async with SessionFactory() as session:
+        result = await session.execute(text(f"""
+            UPDATE media_assets a SET title=:title, caption=:caption, updated_at=now()
+            FROM {table} m WHERE m.media_asset_id=a.id AND m.id=:id
+        """), {"title": title, "caption": caption, "id": data["association_id"]})
+        await session.commit()
+    await state.clear()
+    await message.answer("عنوان و توضیحات رسانه به‌روزرسانی شد." if result.rowcount else "رسانه پیدا نشد.", reply_markup=media_admin_menu())
 
 
 @router.callback_query(F.data.startswith("media:preview:"))
