@@ -593,7 +593,7 @@ async def media_preview_from_menu(callback: CallbackQuery) -> None:
         row = (await session.execute(text(f"""
             SELECT a.media_type, a.telegram_file_id, a.title, a.caption
             FROM {table} m JOIN media_assets a ON a.id=m.media_asset_id
-            WHERE m.id=:id AND m.is_active=true AND a.is_active=true
+            WHERE m.id=:id AND a.is_active=true
         """), {"id": int(raw_id)})).mappings().first()
     if not row:
         await callback.answer("رسانه فعال پیدا نشد.", show_alert=True)
