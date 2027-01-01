@@ -17,7 +17,7 @@ async def set_social_media_access(
     session: AsyncSession, *, telegram_id: int, enabled: bool, actor_user_id: int
 ) -> User:
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند دسترسی شبکه‌های اجتماعی را تغییر دهد.")
     user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
@@ -45,10 +45,10 @@ async def create_staff_task(
     if not title or len(title) > 200 or not description or len(description) > 2500:
         raise ValueError("عنوان و شرح وظیفه الزامی است؛ عنوان حداکثر ۲۰۰ و شرح حداکثر ۲۵۰۰ نویسه باشد.")
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند وظیفه ایجاد کند.")
     assignee = await session.scalar(select(User).where(User.telegram_id == assigned_telegram_id))
-    if assignee is None:
+    if assignee is None or assignee.status != "active":
         raise LookupError("کاربر مسئول پیدا نشد؛ ابتدا باید /start را اجرا کند.")
     allowed = assignee.is_support if category == "support" else assignee.is_social_media
     if not allowed:
@@ -84,7 +84,7 @@ async def list_staff_tasks(
     if limit < 1 or limit > 50:
         raise ValueError("limit باید بین ۱ تا ۵۰ باشد.")
     user = await session.get(User, user_id)
-    allowed = user is not None and (
+    allowed = user is not None and user.status == "active" and (
         user.is_admin or (user.is_support if category == "support" else user.is_social_media)
     )
     if not allowed:
@@ -109,7 +109,7 @@ async def update_staff_task_status(
     if status not in {"in_progress", "completed"}:
         raise ValueError("وضعیت مجاز: in_progress یا completed.")
     actor = await session.get(User, actor_user_id)
-    if actor is None:
+    if actor is None or actor.status != "active":
         raise PermissionError("کاربر مجاز پیدا نشد.")
     task = await session.scalar(
         select(StaffTask).where(StaffTask.id == task_id).with_for_update()
@@ -158,7 +158,7 @@ async def list_all_staff_tasks(
     if category not in TASK_CATEGORIES:
         raise ValueError("دسته وظیفه باید support یا social_media باشد.")
     actor = await session.get(User, actor_user_id)
-    if actor is None or not actor.is_admin:
+    if actor is None or actor.status != "active" or not actor.is_admin:
         raise PermissionError("فقط مدیر می‌تواند فهرست وظایف کارکنان را مشاهده کند.")
     statement = (
         select(StaffTask, User.telegram_id)
