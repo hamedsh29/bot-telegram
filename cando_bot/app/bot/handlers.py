@@ -141,7 +141,11 @@ async def start(message: Message, state: FSMContext) -> None:
         return
     await ensure_user(message, True)
     admin_access = await _admin_user(message.from_user.id)
-    await message.answer("به سامانه هوشمند آموزشی کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
+    role_access = await _menu_roles(message.from_user.id)
+    await message.answer(
+        "به سامانه هوشمند آموزشی کندو خوش آمدید.",
+        reply_markup=main_menu(is_admin=admin_access is not None, **role_access),
+    )
 
 
 @router.callback_query(F.data == "check_membership")
@@ -152,7 +156,11 @@ async def check_membership(callback: CallbackQuery) -> None:
     if callback.message:
         await ensure_user(callback.message, True)
         admin_access = await _admin_user(callback.from_user.id)
-        await callback.message.answer("عضویت تأیید شد. به کندو خوش آمدید.", reply_markup=main_menu(is_admin=admin_access is not None))
+        role_access = await _menu_roles(callback.from_user.id)
+        await callback.message.answer(
+            "عضویت تأیید شد. به کندو خوش آمدید.",
+            reply_markup=main_menu(is_admin=admin_access is not None, **role_access),
+        )
     await callback.answer("تأیید شد")
 
 
@@ -196,6 +204,18 @@ async def _support_user(telegram_id: int):
             user.is_admin = True
             await session.commit()
         return user if (user.is_admin or user.is_support) else None
+
+async def _menu_roles(telegram_id: int) -> dict[str, bool]:
+    """Return only active staff-role flags for the role-specific start menu."""
+    async with SessionFactory() as session:
+        user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+        if user is None or user.status != "active":
+            return {"is_teacher": False, "is_support": False, "is_social_media": False}
+        return {
+            "is_teacher": bool(user.is_teacher),
+            "is_support": bool(user.is_support),
+            "is_social_media": bool(user.is_social_media),
+        }
 
 
 @router.message(Command("support_grant"))
@@ -303,6 +323,25 @@ async def main_menu_action(callback: CallbackQuery, state: FSMContext) -> None:
             await callback.answer("دسترسی غیرمجاز است.", show_alert=True)
             return
         await message.answer("🛠 داشبورد مدیریت کندو\\n\\nاز بخش موردنظر انتخاب کنید:", reply_markup=admin_dashboard_keyboard())
+    elif action == "teacher":
+        async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if user is None or user.status != "active" or not user.is_teacher:
+            await callback.answer("دسترسی پنل مدرس برای این حساب فعال نیست.", show_alert=True)
+            return
+        await message.answer("🧑‍🏫 پنل مدرس کندو", reply_markup=teacher_dashboard_keyboard())
+    elif action == "support_panel":
+        if await _support_user(callback.from_user.id) is None:
+            await callback.answer("دسترسی پنل پشتیبانی برای این حساب فعال نیست.", show_alert=True)
+            return
+        await message.answer("📞 پنل پشتیبانی کندو", reply_markup=support_dashboard_keyboard())
+    elif action == "social_media":
+        async with SessionFactory() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == callback.from_user.id))
+        if user is None or user.status != "active" or not (user.is_admin or user.is_social_media):
+            await callback.answer("دسترسی وظایف شبکه‌های اجتماعی برای این حساب فعال نیست.", show_alert=True)
+            return
+        await message.answer("📣 پنل شبکه‌های اجتماعی کندو", reply_markup=social_media_dashboard_keyboard())
     elif action == "courses":
         await courses(message)
     elif action == "products":
