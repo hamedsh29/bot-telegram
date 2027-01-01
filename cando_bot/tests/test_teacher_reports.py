@@ -73,8 +73,8 @@ class FakeSession:
 
 def test_teacher_access_and_weekly_report_upsert():
     async def run():
-        admin = User(id=1, telegram_id=101, is_admin=True)
-        teacher = User(id=2, telegram_id=202, is_teacher=False)
+        admin = User(status="active", id=1, telegram_id=101, is_admin=True)
+        teacher = User(status="active", id=2, telegram_id=202, is_teacher=False)
         course = CourseOffering(id=4, title="Starter 1", sessions=12, price_irr=0)
         session = FakeSession(users={2: teacher, 1: admin}, courses={4: course})
         await set_teacher_access(session, 202, True, admin.id)
@@ -91,7 +91,7 @@ def test_teacher_access_and_weekly_report_upsert():
 
 def test_non_teacher_cannot_submit_report():
     async def run():
-        teacher = User(id=3, telegram_id=303, is_teacher=False)
+        teacher = User(status="active", id=3, telegram_id=303, is_teacher=False)
         course = CourseOffering(id=5, title="Starter", sessions=12, price_irr=0)
         session = FakeSession(users={3: teacher}, courses={5: course})
         with pytest.raises(PermissionError):
@@ -103,7 +103,7 @@ def test_non_teacher_cannot_submit_report():
 
 def test_teacher_report_rejects_empty_topics_and_negative_counts():
     async def run():
-        teacher = User(id=3, telegram_id=303, is_teacher=True)
+        teacher = User(status="active", id=3, telegram_id=303, is_teacher=True)
         course = CourseOffering(id=5, title="Starter", sessions=12, price_irr=0)
         session = FakeSession(users={3: teacher}, courses={5: course})
         with pytest.raises(ValueError):
@@ -119,7 +119,7 @@ def test_teacher_report_rejects_empty_topics_and_negative_counts():
 
 def test_teacher_weekly_report_requires_explicit_course_assignment():
     async def run():
-        teacher = User(id=3, telegram_id=303, is_teacher=True)
+        teacher = User(status="active", id=3, telegram_id=303, is_teacher=True)
         course = CourseOffering(id=5, title="Starter", sessions=12, price_irr=0)
         session = FakeSession(users={3: teacher}, courses={5: course})
         session.scalar = lambda statement: _async_scalar_none(statement)
@@ -138,9 +138,9 @@ async def _async_scalar_none(statement):
 
 def test_teacher_assignment_service_records_audited_assignment():
     async def run():
-        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        teacher = User(status="active", id=7, telegram_id=707, is_teacher=True)
         course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0, is_active=True)
-        admin = User(id=1, telegram_id=101, is_admin=True)
+        admin = User(status="active", id=1, telegram_id=101, is_admin=True)
         session = FakeSession(users={7: teacher, 1: admin}, courses={8: course})
         # The first scalar resolves the teacher; the second checks for an existing assignment.
         values = iter([teacher, None])
@@ -160,8 +160,8 @@ def test_teacher_assignment_service_records_audited_assignment():
 
 def test_teacher_assignment_rejects_non_teacher_and_inactive_course():
     async def run():
-        user = User(id=7, telegram_id=707, is_teacher=False)
-        admin = User(id=1, telegram_id=101, is_admin=True)
+        user = User(status="active", id=7, telegram_id=707, is_teacher=False)
+        admin = User(status="active", id=1, telegram_id=101, is_admin=True)
         session = FakeSession(users={7: user, 1: admin})
         with pytest.raises(LookupError):
             await assign_teacher_course(session, teacher_telegram_id=707, course_id=8, actor_user_id=1)
@@ -181,7 +181,7 @@ def test_teacher_course_list_uses_real_line_breaks_not_literal_backslash_n():
 
 def test_teacher_access_mutation_rejects_non_admin():
     async def run():
-        member = User(id=2, telegram_id=202, is_admin=False)
+        member = User(status="active", id=2, telegram_id=202, is_admin=False)
         session = FakeSession(users={2: member})
         with pytest.raises(PermissionError, match="فقط مدیر"):
             await set_teacher_access(session, 202, True, actor_user_id=2)
@@ -190,7 +190,7 @@ def test_teacher_access_mutation_rejects_non_admin():
 
 def test_teacher_course_assignment_mutations_reject_non_admin():
     async def run():
-        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        teacher = User(status="active", id=7, telegram_id=707, is_teacher=True)
         course = CourseOffering(id=8, title="Starter 2", sessions=12, price_irr=0, is_active=True)
         session = FakeSession(users={7: teacher}, courses={8: course})
         with pytest.raises(PermissionError, match="فقط مدیر"):
@@ -203,8 +203,8 @@ def test_teacher_course_assignment_mutations_reject_non_admin():
 
 def test_teacher_course_unassignment_requires_admin_and_records_audit():
     async def run():
-        admin = User(id=1, telegram_id=101, is_admin=True)
-        teacher = User(id=7, telegram_id=707, is_teacher=True)
+        admin = User(status="active", id=1, telegram_id=101, is_admin=True)
+        teacher = User(status="active", id=7, telegram_id=707, is_teacher=True)
         session = FakeSession(users={7: teacher, 1: admin})
         assignment = TeacherCourseAssignment(id=11, teacher_user_id=7, course_offering_id=8)
         session.scalar = lambda statement: _async_scalar_value(assignment)
